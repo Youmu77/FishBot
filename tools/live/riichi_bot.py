@@ -54,6 +54,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import random
 import sys
 import time
 from pathlib import Path
@@ -61,6 +62,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from mjbot import meld                             # noqa: E402
 from mjbot.act import decide                       # noqa: E402
 from mjbot.state import GameState                   # noqa: E402
 from mjbot.tiles import to_id                       # noqa: E402
@@ -383,7 +385,7 @@ def main() -> int:
         return selftest()
     mode = args[0] if args else "validate"
     if mode not in ("validate", "ranked"):
-        print("用法：riichi_bot.py [validate|ranked|--selftest] [--games N]",
+        print("用法：riichi_bot.py [validate|ranked|--selftest] [--games N] [--seed N]",
               file=sys.stderr)
         return 2
     token = os.environ.get("MJAI_BOT_TOKEN", "").strip()
@@ -406,12 +408,31 @@ def main() -> int:
     games = 1
     if "--games" in args:
         games = int(args[args.index("--games") + 1])
+    #: 每半庄随机的 `meld.speed_weight`。**只改鸣牌口径**（`meld.py:2473`），
+    #: 打牌层不读它——`_speed_weights` 走的是 `plan.speed`，不是这个。
+    #: 区间来自 12 档细扫（`_tmp_logs/scan_speed_weight_6000_fine.txt`，500 种子/档）：
+    #: 1.35~1.85 顺位 2.493~2.522、全部 |t| < 1.2；满1 副露 27.8%~39.5%
+    #: （人类 35~40%，见 `meld.py:504`），满2 9.4%~14.3%（人类 15%）。
+    #: 上限取 1.80 不取 1.85：1.85 的满1 已到人类上沿，再往上是 2.0 档，粗扫下
+    #: 顺位 2.5750（t +2.76）、满1 43% 已超出人类区间，没有余量。
+    jitter = os.environ.get("MJ_SPEED_JITTER", "1").strip().lower() not in (
+        "0", "off", "false", "no")
+    seed = None
+    if "--seed" in args:
+        seed = int(args[args.index("--seed") + 1])
+    #: `--seed` 给了就整条序列可复现（线上日志能反查「那场为什么那么凶」）。
+    #: 不给则用系统熵——线上每半庄一个独立抽签。
+    rng = random.Random(seed)
     rc = 0
     n = 0
     while games <= 0 or n < games:
         n += 1
+        if jitter:
+            #: 每半庄重设一次，不按局——同一半庄内风格一致，局与局之间不可比。
+            meld.configure(speed_weight=round(rng.uniform(1.35, 1.80), 3))
         label = "不限场数" if games <= 0 else f"共 {games} 场"
-        print(f"\n=== 第 {n} 场（{label}）===")
+        print(f"\n=== 第 {n} 场（{label}）"
+              f"speed_weight={meld.current().speed_weight:.3f} ===")
         rc = asyncio.run(run(url, token))
         if rc != 0:
             print(f"  第 {n} 场异常退出（rc={rc}），停止。", file=sys.stderr)

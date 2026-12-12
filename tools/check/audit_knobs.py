@@ -167,7 +167,7 @@ def main() -> int:
     print()
     for p in (BASE, QUAD):
         ok = uses_knobs(p)
-        print(f"  {p.name:<14}{'走 knobs ✓' if ok else '**自己一份表 ✗**'}")
+        print(f"  {p.name:<14}{'走 knobs [OK]' if ok else '**自己一份表 [NG]**'}")
         if not ok:
             bad.append(f"{p.name} 没走 knobs")
     print()
@@ -175,9 +175,9 @@ def main() -> int:
     print("## 二、顺序一致性（`run_env.SEAT_KEYS` vs `knobs.SEAT_ORDER`）")
     print()
     if tuple(order) == sk:
-        print(f"  逐位一致 ✓（{len(sk)} 个：{', '.join(sk)}）")
+        print(f"  逐位一致 [OK]（{len(sk)} 个：{', '.join(sk)}）")
     else:
-        print(f"  **不一致 ✗**")
+        print("  **不一致 [NG]**")
         print(f"    run_env : {sk}")
         print(f"    knobs   : {tuple(order)}")
         bad.append("SEAT_KEYS 与 knobs.SEAT_ORDER 顺序不一致")
