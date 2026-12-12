@@ -1,0 +1,70 @@
+# CPU 版 PPO 配置：只覆盖「跑得动」所需的几项，其余全吃 config.py 的默认值。
+#
+# 跟上游 src/riichienv_ml/configs/4p/ppo.yml 的差别，逐条：
+#
+#   device / worker_device   cuda -> cpu
+#   gpu_per_worker           删掉。CPU 模式没有意义，PPOConfig 里也没这个字段位置
+#   num_workers              4 -> 12。worker 内部 set_num_threads(1)，20 核开 12 个
+#   num_envs_per_worker      48 -> 4。192 局并发在 20 核上是自杀；实测 24 并发就到峰值
+#   load_model               留空。没有 CQL 预训练模型，ppo.py:132 有 if 守卫，跳过
+#   grp_model                留空。没有 GRP 模型，改用下面那两段手工奖励（见下）
+#   evaluator.model_path     留空。没有 best_model
+#   checkpoint_dir           指到本工程 artifacts 下
+#   wandb_entity             改成 local（跑的时候还要 WANDB_MODE=offline）
+#
+# 奖励：没有 GRP 时改走两段式（本工程对 _ppo_worker.py 的补丁）
+#
+#   单局   这一局的点数变化 / pts_per_unit
+#   半庄   (终局点数 − 起手点数)/pts_per_unit + rank_reward[顺位]
+#
+#   两段共用「1000 点 = 1 单位」这把尺。半庄那笔加在半庄最后一局的末帧上。
+#   上游原本：局级 = GRP 输出（没有 GRP 就恒 0），半庄级 = 硬编码 {10,4,-4,-10}
+#   且**只写日志不进梯度**——所以 grp_model 为空时整条奖赏链是断的。
+ppo:
+  game:
+    n_players: 4
+  algorithm: ppo
+
+  device: cpu
+  worker_device: cpu
+
+  num_workers: 12
+  num_envs_per_worker: 4
+  num_steps: 500
+  batch_size: 128
+  weight_sync_freq: 10
+
+  lr: 1e-5
+  gamma: 1.0
+  max_grad_norm: 0.5
+  ppo_clip: 0.02
+  ppo_epochs: 2
+  gae_lambda: 0.95
+  entropy_coef: 0.001
+  value_coef: 0.5
+  weight_decay: 0.1
+  alpha_kl: 0.1
+  alpha_kl_warmup_steps: 50
+
+  # ── 奖励 ──
+  pts_per_unit: 1000.0                          # 1000 点 = 1 单位
+  rank_reward: [65.0, 15.0, -25.0, -55.0]       # 一位到四位
+  # GRP 在用时的权重，这里 GRP 关着，只是留着别让上游默认值顶上来
+  pts_weight: [6.0, 4.0, 2.0, 0.0]
+
+  eval_interval: 50
+  eval_episodes: 8
+
+  checkpoint_dir: "D:/桌面/轻量化本地bot测试/artifacts/reports/train/ppo"
+  wandb_entity: local
+  wandb_project: riichienv-4p-cpu
+  wandb_tags: [online, ppo, v1, cpu]
+
+  model:
+    in_channels: 74
+    num_blocks: 16
+    conv_channels: 192
+    fc_dim: 512
+    num_actions: 82
+    tile_dim: 34
+    aux_dims: 4

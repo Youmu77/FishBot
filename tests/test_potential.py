@@ -1,0 +1,1139 @@
+"""`yaku_value` 的分项：新增的四项判据各管什么、互斥关系对不对。
+
+盯住五件事：
+
+    1. 七对子只在门清时给分，且被顺子压制（「4 对子 + 两个两面」不该算它）
+    2. 混全带 / 纯全带按**组数**给进度，不是按幺九张数占比
+    3. 纯全带要一张字牌都没有，混全带可以有
+    4. 小三元要两个役牌刻子 + 一个对子，分三档
+    5. 一杯口只在门清给分
+
+第 2 条是有来历的：早先按「幺九占比 ≥ 45%」线性给分，一手「5 对子 + 一组 789」
+也能拿到混全带——那组 789 确实带幺九，可整手牌根本不在走混全带。现在加了
+「幺九 + 字牌占总张数 ≥ 40%」的门禁。
+
+    python tests/test_potential.py
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from mjbot.potential import (PotentialConfig, _time_ok, _yao_groups,   # noqa: E402
+                            dora_types, han_split, lost_han_if_opened,
+                            open_han_if_opened, yaku_parts)
+from mjbot.tiles import counts_of, to_id                  # noqa: E402
+
+ok = 0
+fail = 0
+
+
+def check(label, got, want):
+    global ok, fail
+    _fb = fail
+    if got == want:
+        ok += 1
+        print(f"  ok   {label}")
+    else:
+        fail += 1
+        print(f"  FAIL {label}\n         得到 {got!r}\n         期望 {want!r}")
+    if fail > _fb and "pytest" in sys.modules:
+        raise AssertionError(label)
+
+
+def near(label, got, want, tol=0.01):
+    global ok, fail
+    if abs(got - want) <= tol:
+        ok += 1
+        print(f"  ok   {label}")
+    else:
+        fail += 1
+        print(f"  FAIL {label}\n         得到 {got:.4f}\n         期望 {want:.4f}")
+
+
+#: **测试基准分值**：这个文件验的是**公式结构**，不是生产标定值。
+#:
+#: 2026-12-10 19:5x 起生产分值用条件 logit 重标过一次（断幺 1.0 → 1.538、
+#: 混一色 6.0 → 6.926 等，见 `开发记录.md` 9.129）。那些是**标定参数**，
+#: 会随数据变；而这里每一行断言写的都是「某条公式给多少」，两者混在一起
+#: 会让「换个标定值」和「公式写错」报同一个红。
+#:
+#: 所以把分值钉在测试基准上，`parts()` 里 `setdefault`——单个用例想验别的
+#: 分值（`suuankou=0.0` / `chiitoi_run_damp=0`）照常传，不会被覆盖。
+#: **生产分值本身由 `main()` 末尾那条守卫单独钉**，不能靠这里。
+_TEST_SCORES = dict(
+    danyao_a=1.0, yakuhai_triplet=4.0, yakuhai_pair=2.2, yakuhai_single=0.5,
+    honitsu=6.0, chinitsu_extra=12.0, toitoi=6.0, sanshoku=3.5, ittsu=3.5,
+    chanta=3.5, junchan_extra=2.5, chiitoi=5.0, iipeikou=1.5, heiping=2.0,
+    ankan_triplet=2.5,
+)
+
+
+def parts(spec: str, melds=(), n_melds: int = 0,
+          seat: str = "E", rnd: str = "E", struct=None, dora=None, turn=0,
+          **kw):
+    c = counts_of([to_id(x) for x in spec.split()])
+    flat = [to_id(x) for m in melds for x in m.split()]
+    #: **测试基线钉在老路径（`yaku_grad=False`）。**
+    #:
+    #: 2026-12-10 18:33 `yaku_grad` 转默认之后必须显式给：这个文件里大半断言
+    #: 写的是「老版 / 门禁版给多少」（`_drop` 之前的分值），默认值一动它们就
+    #: 全挂，而挂的原因跟被测逻辑无关。要测 grad 的用例自己传 `yaku_grad=True`，
+    #: `setdefault` 不会覆盖它。
+    #:
+    #: **「默认是 grad」这件事由 `main()` 里那条守卫单独钉**，不能靠这里——
+    #: 这里把默认值盖掉了，等于这一层不再被这个文件覆盖。
+    kw.setdefault("yaku_grad", False)
+    #: **测试基线钉在老分值路径（`yaku_pph=0`）。** 理由同 `yaku_grad`：
+    #: 2026-12-11 `yaku_pph` 转默认 `38.372` 之后，走新公式的 15 项分值全变，
+    #: 而这个文件里大半断言写的是「这条公式给多少」，挂的原因跟被测逻辑无关。
+    #: 要测新公式的用例自己传 `yaku_pph`。
+    kw.setdefault("yaku_pph", 0.0)
+    for _k, _v in _TEST_SCORES.items():
+        kw.setdefault(_k, _v)
+    return yaku_parts(c, flat, n_melds, to_id(seat), to_id(rnd),
+                      cfg=PotentialConfig(**kw),
+                      melds=struct, dora=dora, turn=turn)
+
+
+def meld_struct(kind: str, tile: str, n: int) -> dict:
+    """造一条结构化副露。`n` 是张数：吃/碰 3、杠 4。"""
+    return {"kind": kind, "tiles": [to_id(tile)] * n}
+
+
+def main() -> int:
+    # ── 七对子 ──
+    print("\n【七对子：门清限定 + 顺子压制】")
+    #: 5 对 + 3 张单 → 对子数 5，进度 5/6。
+    #: 手里的 `7p7p8p9p` 既是一组完整顺子（+1.0），又贡献 7-8 / 8-9 搭子
+    #: （各 +0.5）和 7-9 嵌张（+0.3），顺子强度 2.3。
+    p = parts("1m 1m 2p 2p 3s 3s 4m 4m 7p 7p 8p 9p 9s")
+    check("五对给分", p["七对子"] > 0, True)
+    near("五对 5×(35/350)÷(1+0.3×2.3)", p["七对子"],
+         5.0 * (35 / 350) / (1 + 0.30 * 2.3), 0.02)
+
+    #: 同样五对，但顺子多 → 被压得更低
+    p_many_runs = parts("1m 1m 2p 2p 3s 3s 2m 3m 4m 5p 6p 7p 9s")
+    p_few_runs = parts("1m 1m 2p 2p 3s 3s 4m 4m 7p 7p 8p 9p 9s")
+    check("顺子多时压得更低", p_many_runs["七对子"] < p_few_runs["七对子"], True)
+
+    #: 副露之后七对子就没了——不是减弱，是根本不成役
+    p = parts("1m 1m 2p 2p 3s 3s 4m 4m", melds=("7p 7p 7p",), n_melds=1)
+    check("副露后不给七对子", p["七对子"], 0.0)
+
+    #: 不到三对不给（免得「一对 + 一堆搭子」也算在路上）
+    p = parts("1m 1m 2m 3m 4m 5p 6p 7p 2s 3s 4s 8p 8p")
+    check("两对不给七对子", p["七对子"], 0.0)
+
+    # ── 混全带 / 纯全带 ──
+    print("\n【混全带 / 纯全带：按组数，不按张数占比】")
+    #: 123m 789m 11p 99p 123s —— 四组全带幺九，一门字牌都没有
+    p = parts("1m 2m 3m 7m 8m 9m 1p 1p 9p 9p 1s 2s 3s")
+    near("纯全带拿满混全带", p["混全带"], 3.5, 0.01)
+    near("纯全带额外分", p["纯全带"], 3.5 * (2.5 / 3.5), 0.01)
+
+    #: 同一手换一张字牌进来 → 只能算混全带。
+    #:
+    #: 2026-12-12 换了手牌：原来用 `1p 1p 9p 9p`，要靠 `123m` / `789m` 各自
+    #: 下面的两个子搭子（`12`/`13`、`78`/`79`，各 0.5）才凑到 `groups=5 → prog=1`。
+    #: 那四个搭子是重复计数（顺子已经成形），修掉之后只剩 `groups=3 → prog=0.75`，
+    #: 这条「拿满」的断言就变成在钉一个虚高的数。改成两个幺九刻子，四组各 1.0
+    #: 实打实地满。
+    p = parts("1m 2m 3m 7m 8m 9m 1p 1p 1p 9p 9p 9p E")
+    near("有字牌就只是混全带", p["混全带"], 3.5, 0.01)
+    check("有字牌不给纯全带", p["纯全带"], 0.0)
+
+    #: **这是回归钉子**：5 对子 + 一组 789 曾经拿到混全带 3.5。
+    #: 那组 789 确实带幺九，但整手牌不在走混全带。
+    p = parts("1m 1m 2p 2p 3s 3s 4m 4m 7p 7p 8p 9p 9s")
+    check("5 对子不该拿混全带（幺九占比不够）", p["混全带"], 0.0)
+
+    #: 断幺手牌里的散幺九也不该拿——两条路互斥
+    p = parts("2m 2m 3m 4m 5p 6p 7p 8s 8s 9s 1p 5m 5m")
+    check("断幺手牌不给混全带", p["混全带"], 0.0)
+
+    #: 断幺已经给分时就互斥（即使幺九占比够）
+    p = parts("2m 2m 3m 4m 5p 6p 7p 8s 8s 9s 1p 9m 9m")
+    check("断幺分高时混全带让位", p["混全带"], 0.0)
+
+    # ── 小三元 ──
+    print("\n【小三元：三档】")
+    #: 發發發 中中中 白白 + 三四五万 + 四五筒
+    p = parts("F F F C C C P P 1m 2m 3m 4p 5p")
+    near("两刻一对 = 满", p["小三元"], 3.0, 0.01)
+
+    #: 只有两刻、第三张还是单张
+    p = parts("F F F C C C P 1m 2m 3m 4p 5p 6p 7s")
+    near("两刻无对 = 六成", p["小三元"], 1.8, 0.01)
+
+    #: 一刻一对，还在路上
+    p = parts("F F F C C 1m 2m 3m 4p 5p 6p 7s 8s")
+    near("一刻一对 = 三成", p["小三元"], 0.9, 0.01)
+
+    #: 一个三元牌都没有
+    p = parts("1m 1m 2m 3m 4m 5p 6p 7p 2s 3s 4s 8p 8p")
+    check("无三元牌不给", p["小三元"], 0.0)
+
+    #: 副露的役牌也要算进来——碰出来的刻子同样在往小三元走。
+    #: 副露 1 组 = 手牌 10 张：發發發 碰在外面，手里 中中中 + 白白 + 一二三万一组。
+    p = parts("C C C P P 1m 2m 3m 4p 5p",
+              melds=("F F F",), n_melds=1)
+    near("副露的两刻一对也算", p["小三元"], 3.0, 0.01)
+
+    # ── 一杯口 ──
+    print("\n【一杯口：门清限定】")
+    #: 223344m —— 223344 两组 234
+    p = parts("2m 2m 3m 3m 4m 4m 5p 6p 7p 9s 9s N N")
+    near("一杯口给分", p["一杯口"], 1.5, 0.01)
+
+    p = parts("2m 2m 3m 3m 4m 4m 5p 6p 7p 9s 9s",
+              melds=("N N N",), n_melds=1)
+    check("副露后不给一杯口", p["一杯口"], 0.0)
+
+    #: 不同门的两组顺子不算一杯口
+    p = parts("2m 3m 4m 2p 3p 4p 5s 6s 7s 9s 9s N N")
+    check("跨门不算一杯口", p["一杯口"], 0.0)
+
+    # ── 平和 ──
+    print("\n【平和：门清 + 无刻子 + 非役牌雀头】")
+    #: 三组顺子 + 8s8s 雀头 + 6m7m 两面。13 张放不下「四组顺子 + 雀头」，
+    #: 所以平和向的 13 张长这样：三面子一雀头一搭子。
+    p = parts("2m 3m 4m 5p 6p 7p 3s 4s 5s 8s 8s 6m 7m")
+    near("全顺子门清 = 满", p["平和"], 2.0, 0.01)
+
+    #: 同样门清，但手里有一组刻子——这手牌在往对对和 / 三暗刻走
+    p = parts("2m 2m 2m 5p 6p 7p 3s 4s 5s 8s 8s 6m 7m")
+    check("有刻子不给平和", p["平和"], 0.0)
+
+    #: 雀头是三元牌（白发），役牌雀头把平和顶掉
+    p = parts("2m 3m 4m 5p 6p 7p 3s 4s 5s 6m 7m 8m P P")
+    check("役牌雀头不给平和", p["平和"], 0.0)
+
+    #: 自风是东（seat=E），东对子作雀头一样是役牌
+    p = parts("2m 3m 4m 5p 6p 7p 3s 4s 6m 7m 8m E E", seat="E")
+    check("自风雀头不给平和", p["平和"], 0.0)
+    #: 西对子：自风南、场风东，西是客风 → 平和照样有
+    p = parts("2m 3m 4m 5p 6p 7p 3s 4s 6m 7m 8m W W", seat="S")
+    check("客风雀头照样给平和", p["平和"] > 0, True)
+
+    #: 副露之后平和就没了
+    p = parts("2m 3m 4m 5p 6p 7p 3s 4s 6m 7m 8m",
+              melds=("N N N",), n_melds=1)
+    check("副露不给平和", p["平和"], 0.0)
+
+    #: 五对子的手牌在走七对子。对子本身会被 `_r_of` 当成搭子算，所以必须
+    #: 单独拦——不然一手七对子向的牌会白拿 1.8 分平和。
+    p = parts("1m 1m 2p 2p 3s 3s 4m 4m 7p 7p 8p 9p 9s")
+    check("五对子不给平和", p["平和"], 0.0)
+    check("  这手牌确实在走七对子", p["七对子"] > 0, True)
+
+    # ── 混老头 ──
+    print("\n【混老头：中张越少越近，过四分之一不给】")
+    #: 全幺九字，一张中张都没有
+    p = parts("1m 1m 1m 9p 9p 9p 1s 1s E E E P P")
+    near("零中张 = 满", p["混老头"], 3.0, 0.01)
+
+    #: 带两张中张：2/13 ≈ 0.154，进度 0.846
+    p = parts("1m 1m 1m 9p 9p 9p 1s 1s E E E 5m 6m")
+    near("两张中张按占比扣", p["混老头"], 3.0 * (1 - 2 / 13), 0.01)
+
+    #: 四张中张：4/13 ≈ 0.308，过 25% 门禁 → 一分不给
+    p = parts("1m 1m 1m 9p 9p 9p E E E 4m 5m 6m 7m")
+    check("中张过四分之一不给", p["混老头"], 0.0)
+
+    #: 三张中张刚好在门槛以内：3/13 ≈ 0.231
+    p = parts("1m 1m 1m 9p 9p 9p 1s E E E 5m 6m 7m")
+    near("三张中张刚好过线", p["混老头"], 3.0 * (1 - 3 / 13), 0.01)
+
+    #: 五张中张，同样不给
+    p = parts("1m 1m 1m 9p 9p 2m 3m 4m 5s 6s E E E")
+    check("中张更多更不给", p["混老头"], 0.0)
+
+    # ── 三色同刻 ──
+    print("\n【三色同刻：看刻子，不看顺子】")
+    p = parts("2m 2m 2m 2p 2p 2p 2s 2s 2s 5m 6m 7m 9p")
+    near("三门同刻 = 满", p["三色同刻"], 3.0, 0.01)
+
+    p = parts("2m 2m 2m 2p 2p 2p 5s 6s 7s 5m 6m 7m 9p")
+    near("两门同刻 = 一半", p["三色同刻"], 1.5, 0.01)
+
+    #: 一门成形、另两门都是对子 → 0.3 档（三家都 >= 2）
+    p = parts("2m 2m 2m 2p 2p 2s 2s 5m 6m 7m 5p 6p 9p")
+    near("一刻两对 = 三成", p["三色同刻"], 0.9, 0.01)
+
+    #: 三门同数字的**顺子**是三色同顺，不是三色同刻
+    p = parts("2m 3m 4m 2p 3p 4p 2s 3s 4s 5m 6m 7m 9p")
+    check("顺子不算三色同刻", p["三色同刻"], 0.0)
+    check("  但那手牌确实有三色同顺", p["三色"] > 0, True)
+
+    # ── 三暗刻 ──
+    print("\n【三暗刻：三个暗刻，碰出来的不算】")
+    p = parts("2m 2m 2m 5p 5p 5p 7s 7s 7s 1m 9p 3s 5s")
+    near("三个暗刻 = 满", p["三暗刻"], 2.5, 0.01)
+
+    #: 两刻 + 一对：对子算半个 → (2 + 0.5) / 3
+    p = parts("2m 2m 2m 5p 5p 5p 7s 7s 1m 9p 3s 4s 5s")
+    near("两刻一对", p["三暗刻"], 2.5 * (2.5 / 3), 0.01)
+
+    #: 全是五对子、一个成形刻子都没有 → 该走七对子，不该再被这里抬
+    p = parts("1m 1m 2p 2p 3s 3s 4m 4m 7p 7p 8s 8s 9s")
+    check("全是对子不给三暗刻", p["三暗刻"], 0.0)
+
+    #: 暗杠算暗刻：手牌两刻 + 外面一组 4m 暗杠 = 三个暗刻
+    p = parts("2m 2m 2m 5p 5p 5p 7s 1m 9p 3s",
+              melds=("4m 4m 4m 4m",), n_melds=1,
+              struct=[meld_struct("ankan", "4m", 4)])
+    near("暗杠算暗刻", p["三暗刻"], 2.5, 0.01)
+
+    #: 同样一组 4m，换成碰出来的 → 只剩手牌那两个暗刻
+    p = parts("2m 2m 2m 5p 5p 5p 7s 1m 9p 3s",
+              melds=("4m 4m 4m",), n_melds=1,
+              struct=[meld_struct("pon", "4m", 3)])
+    near("碰出来的不算暗刻", p["三暗刻"], 2.5 * (2 / 3), 0.01)
+
+    #: 加杠不算：它根子上是从碰起来的
+    p = parts("2m 2m 2m 5p 5p 5p 7s 1m 9p 3s",
+              melds=("4m 4m 4m 4m",), n_melds=1,
+              struct=[meld_struct("kakan", "4m", 4)])
+    near("加杠不算暗刻", p["三暗刻"], 2.5 * (2 / 3), 0.01)
+
+    #: 不传结构 → 只数手牌（下界），不误给
+    p = parts("2m 2m 2m 5p 5p 5p 7s 1m 9p 3s",
+              melds=("4m 4m 4m 4m",), n_melds=1)
+    near("不传 melds 只数手牌", p["三暗刻"], 2.5 * (2 / 3), 0.01)
+
+    # ── 四暗刻 ──
+    print("\n【四暗刻：三个才亮，且只给三成半】")
+    p = parts("2m 2m 2m 5p 5p 5p 7s 7s 7s 1m 9p 3s 4s")
+    near("三个暗刻 = 三成半", p["四暗刻"], 12.0 * 0.35, 0.01)
+
+    #: 13 张里塞得下 4 个刻子 + 1 张单
+    p = parts("2m 2m 2m 5p 5p 5p 7s 7s 7s 1m 1m 1m 9p")
+    near("四个暗刻 = 满", p["四暗刻"], 12.0, 0.01)
+
+    p = parts("2m 2m 2m 5p 5p 5p 7s 7s 1m 9p 3s 4s 5s")
+    check("两个暗刻不亮", p["四暗刻"], 0.0)
+
+    #: 门清限定
+    p = parts("2m 2m 2m 5p 5p 5p 7s 7s 7s 1m 9p 3s",
+              melds=("N N N",), n_melds=1)
+    check("副露不给四暗刻", p["四暗刻"], 0.0)
+
+    # ── 国士 ──
+    print("\n【国士：集种类，中张压进度】")
+    p = parts("1m 9m 1p 9p 1s 9s E S W N P F C")
+    near("十三种齐、零中张 = 满", p["国士"], 20.0, 0.01)
+
+    #: 七种 + 六张中张：进度 (7/13) 再被 1+0.3×6 压
+    p = parts("1m 9m 1p 9p 1s 9s E 2m 3m 4m 5m 6m 7m")
+    near("七种六中张", p["国士"], 20.0 * (7 / 13) / (1 + 0.30 * 6), 0.01)
+
+    #: 只有五种 → 没到门禁，那手牌只是在打孤张
+    p = parts("1m 9m 1p 9p 1s 2s 3s 4s 5s 6s 7s 8s 8s")
+    check("种类太少不给国士", p["国士"], 0.0)
+
+    #: 门清限定
+    p = parts("1m 9m 1p 9p 1s 9s E S W 2m 3m",
+              melds=("N N N",), n_melds=1)
+    check("副露不给国士", p["国士"], 0.0)
+
+    # ── 大三元 ──
+    print("\n【大三元：三刻以外一律压到四成以下】")
+    p = parts("P P P F F F C C C 2m 3m 4m 9p")
+    near("三个三元刻 = 满", p["大三元"], 12.0, 0.01)
+
+    #: 两刻一对**就是小三元的完成态**，离大三元还差一个碰。这一档必须压低，
+    #: 否则一手已经成小三元的牌，在潜力上会压过它自己（3 分 vs 14 分）——
+    #: 那是把幻想记成资产。第一版给 0.7，被 `probe_yaku_parts` 抓了出来。
+    p = parts("P P P F F F C C 2m 3m 4m 5p 6p")
+    near("两刻一对 = 四成（小三元态）", p["大三元"], 4.8, 0.01)
+    check("  这一档也该同时拿到小三元的分", p["小三元"] > 0, True)
+    check("  但大三元压不到满分", p["大三元"] < 12.0, True)
+
+    p = parts("P P P F F F C 2m 3m 4m 5p 6p 9p")
+    near("两刻无对 = 两成", p["大三元"], 2.4, 0.01)
+
+    p = parts("P P P C C 2m 3m 4m 5p 6p 7p 1s 9s")
+    near("一刻一对 = 一成", p["大三元"], 1.2, 0.01)
+
+    p = parts("P P F F 2m 3m 4m 5p 6p 7p 1s 2s 3s")
+    check("没有刻子不给", p["大三元"], 0.0)
+
+    #: 副露的三元刻也算——碰出来的白白白一样是大三元的料
+    p = parts("F F F C C C 2m 3m 4m 5p 6p",
+              melds=("P P P",), n_melds=1)
+    near("副露的三元刻也算", p["大三元"], 12.0, 0.01)
+
+    # ── 单项能单独关 ──
+    print("\n【每一项都能单独关掉（做 A/B）】")
+    p = parts("1m 2m 3m 7m 8m 9m 1p 1p 9p 9p 1s 2s 3s", chanta=0.0)
+    check("chanta=0 时混全带和纯全带都归零",
+          (p["混全带"], p["纯全带"]), (0.0, 0.0))
+    p = parts("1m 1m 2p 2p 3s 3s 4m 4m 7p 7p 8p 9p 9s", chiitoi=0.0)
+    check("chiitoi=0 时七对子归零", p["七对子"], 0.0)
+    p = parts("F F F C C C P P 1m 2m 3m 4p 5p", shousangen=0.0)
+    check("shousangen=0 时小三元归零", p["小三元"], 0.0)
+    p = parts("2m 2m 3m 3m 4m 4m 5p 6p 7p 9s 9s N N", iipeikou=0.0)
+    check("iipeikou=0 时一杯口归零", p["一杯口"], 0.0)
+
+    #: **刻子不算对子。** 三张同种在七对子里只能是「一对 + 一张废牌」，而这种
+    #: 手牌通常该走面子路线。早先按 `n >= 2` 数，一手三暗刻能白拿 1.9 分。
+    p = parts("2m 2m 2m 5p 5p 5p 7s 7s 7s 1m 9p 3s 4s")
+    check("三个刻子不算七对子的对子", p["七对子"], 0.0)
+    check("  那手牌的三暗刻照给", p["三暗刻"] > 0, True)
+
+    #: 四张同种在七对子里**只能算一对**（要 7 种不同的牌）。2026-12-12 修口径：
+    #: 原来写 `n // 2`，四张算两对，把这手 5 对子白算成 7 对（满进度）。
+    p = parts("1m 1m 1m 1m 2p 2p 3s 3s 4m 4m 5p 5p 6s")
+    near("四张同种只算一对（共 5 对）", p["七对子"], 5.0 * (35 / 350), 0.02)
+
+    #: 关掉压制 → 七对子退回纯查表（3 对 = 1/350）
+    p = parts("1m 1m 2p 2p 3s 3s 2m 3m 4m 5p 6p 7p 9s",
+              chiitoi_run_damp=0.0)
+    near("chiitoi_run_damp=0 退回纯查表（3 对）", p["七对子"],
+         5.0 * (1 / 350), 0.02)
+
+    #: 新加的七项同样要能单独关——不然做 A/B 时想摘哪一项都摘不掉
+    p = parts("2m 3m 4m 5p 6p 7p 3s 4s 5s 6m 7m 8m 8s", heiping=0.0)
+    check("heiping=0 时平和归零", p["平和"], 0.0)
+    p = parts("1m 1m 1m 9p 9p 9p 1s 1s E E E P P", honroutou=0.0)
+    check("honroutou=0 时混老头归零", p["混老头"], 0.0)
+    p = parts("2m 2m 2m 2p 2p 2p 2s 2s 2s 5m 6m 7m 9p",
+              sanshoku_doukou=0.0)
+    check("sanshoku_doukou=0 时三色同刻归零", p["三色同刻"], 0.0)
+    p = parts("2m 2m 2m 5p 5p 5p 7s 7s 7s 1m 9p 3s 5s",
+              ankan_triplet=0.0)
+    check("ankan_triplet=0 时三暗刻归零", p["三暗刻"], 0.0)
+    p = parts("2m 2m 2m 5p 5p 5p 7s 7s 7s 1m 1m 1m 9p",
+              suuankou=0.0)
+    check("suuankou=0 时四暗刻归零", p["四暗刻"], 0.0)
+    p = parts("1m 9m 1p 9p 1s 9s E S W N P F C", kokushi=0.0)
+    check("kokushi=0 时国士归零", p["国士"], 0.0)
+    p = parts("P P P F F F C C C 2m 3m 4m 9p", daisangen=0.0)
+    check("daisangen=0 时大三元归零", p["大三元"], 0.0)
+
+    # ── 鸣了丢几番 / 还剩几番 ──
+    print("\n【丢番 / 剩番：一张表派生出两半】")
+    #: 2026-12-09 01:20 把两张表合成 `_YAKU_HAN` 一张。**清一色和纯全带是「升级」
+    #: 关系**，低档必须跳过：早先丢番表和番数表分开写，清一色同时记「混一色丢 1」
+    #: 和「清一色丢 1」，等于说清一色鸣掉丢 2 番（实际 6 → 5 只丢 1）。
+    def split(spec: str, seat: str = "E", rnd: str = "E", **kw):
+        c = counts_of([to_id(x) for x in spec.split()])
+        #: 同 `parts()`：基线钉在老路径，默认值是 grad 这件事由守卫单独钉。
+        kw.setdefault("yaku_grad", False)
+        return han_split(c, to_id(seat), to_id(rnd),
+                         cfg=PotentialConfig(**kw))
+
+    lh, oh, nv = split("1m 2m 3m 4m 5m 6m 7m 8m 9m 1m 2m 3m 5m")
+    near("清一色：剩余番数含清一色那 5 番", oh, 7.5391, 0.01)
+    check("  混一色没被叠加上去（叠了会是 9.54）", oh < 8.0, True)
+    near("  丢番里清一色只算 1 番（6→5）", lh, 4.0058, 0.01)
+    check("  那手牌同时有一杯口 / 一通 / 清一色", nv, 3)
+
+    #: 断幺是「门清副露同番」的役：鸣了不丢番，但**剩番要算它**。
+    #: 这正是只有 `lost_han` 时会出错的地方——它在丢番表里根本不出现，
+    #: 于是一手「只有断幺」的牌看起来「丢了 1 番」，实际只丢立直那 1 番。
+    lh, oh, nv = split("2m 3m 4m 5p 6p 7p 3s 4s 5s 6m 7m 8m 8s")
+    near("断幺两面：剩余 1 番（断幺）", oh, 1.0, 0.01)
+    near("  丢番 = 立直 1 + 平和 0.8375", lh, 1.8375, 0.01)
+    check("  成立役种 1 个", nv, 1)
+
+    #: 役牌同理：碰出来 1 番，门清也有，鸣了不丢。
+    _lh, oh, nv = split("P P 2m 3m 4m 5p 6p 7p 3s 4s 5s 6m 7m")
+    near("役牌对子：剩余含役牌 1 番", oh, 2.1190, 0.01)
+    check("  成立役种数（役牌 + 断幺）", nv, 2)
+
+    #: 七对子是门清限定：鸣掉**全丢**（2 番 × 进度），剩番里一点都没有。
+    lh, _oh, _nv = split("1m 1m 2p 2p 3s 3s 4m 4m 7p 7p 8p 9p 9s")
+    near("七对子：5 对 → 丢 2×新进度", lh, 1.1183, 0.01)
+
+    #: **混老头成立时一定没有混全带**（天凤规，`yaku.py` 的 `all_yaochu` 同款判断）。
+    #: 混老头是「全由幺九和字牌组成」，这样的手牌必然每个面子都带幺九，所以它
+    #: **满足**混全带的结构——但兑付只有一份。番数层必须写互斥，否则 `lost_han` /
+    #: `open_han` / `n_yaku` 三处同时多算，`route_cost` 会把混老头手牌算贵。
+    #: 判据和纯全带一样走 `_YAKU_HAN` 的「被谁接管」那一列。
+    HR_SPEC = "1m 1m 1m 9m 9m 9m 1p 1p 1p 9p 9p E E"
+    check("混老头手牌：消融混全带不改变番数（已被接管）",
+          split(HR_SPEC), split(HR_SPEC, chanta=0.0))
+    #: 但**潜力分**那一层允许重叠：走混老头的手牌本来就在推进混全带的结构，
+    #: 两份分表达的是「这手牌值这么多方向」。两层口径不同，不要一起改。
+    _p = parts(HR_SPEC)
+    check("  潜力分那层仍然重叠（在途口径）",
+          _p["混老头"] > 0 and _p["混全带"] > 0, True)
+    #: 反向：中张 6 张（46% > 门禁 25%）→ 混老头不成立，混全带必须正常出场，
+    #: 消融它就得改变番数。注意幺九 + 字牌还得占四成以上（7/13），两道门禁都要过。
+    CH_SPEC = "1m 2m 3m 7p 8p 9p 1s 1s 1s E E 5s 5m"
+    _p = parts(CH_SPEC)
+    check("混全带但不混老头：混老头进度为 0", _p["混老头"], 0.0)
+    check("  混全带进度够高", _p["混全带"] > 2.0, True)
+    check("  消融混全带会改变番数", split(CH_SPEC) != split(CH_SPEC, chanta=0.0),
+          True)
+
+    #: 消融一项 = 它两边同时消失（不许只从一边拿掉）
+    lh_on, oh_on, nv_on = split("1m 2m 3m 4m 5m 6m 7m 8m 9m 2m 3m S S")
+    lh_off, oh_off, nv_off = split("1m 2m 3m 4m 5m 6m 7m 8m 9m 2m 3m S S",
+                                   honitsu=0.0)
+    check("honitsu=0 时混一色的剩余番数消失", oh_on - oh_off > 1.5, True)
+    #: 混一色门清 3 番 / 副露 2 番，所以丢番少的是剩番的一半。
+    #: 这条断言同时钉住了「番数表里那两个数各自是多少」。
+    check("  丢掉的正好是剩余的一半（门清 3 / 副露 2）",
+          abs((oh_on - oh_off) - 2.0 * (lh_on - lh_off)) < 1e-9, True)
+    check("  成立役种数也少了 1", nv_on - nv_off, 1)
+
+    #: 两个公开函数就是 `han_split` 的两项，不许自己再算一遍
+    _c = counts_of([to_id(x) for x in "2m 3m 4m 5p 6p 7p 3s 4s 5s 6m 7m 8m 8s"
+                    .split()])
+    check("lost_han_if_opened 就是 han_split 的第 1 项",
+          lost_han_if_opened(_c) == han_split(_c)[0], True)
+    check("open_han_if_opened 就是 han_split 的第 2 项",
+          open_han_if_opened(_c) == han_split(_c)[1], True)
+
+    print("\n── yaku_grad：四个「实际是常数」的项改梯度 ──")
+
+    #: **守卫：默认值是开的**（2026-12-10 18:33 用户定，`开发记录.md` 9.124）。
+    #:
+    #: 这一条**必须单独写**：`parts()` / `split()` 都把 `yaku_grad` 钉成了 `False`，
+    #: 于是整个文件再也碰不到默认值——默认值要是哪天回退成关，其余 190 多条断言
+    #: 一条都不会响。这就是 `test_weights.py` 那条「`DEFAULT_WEIGHTS` 与
+    #: `Weights()` 一致」的同一个教训：被测对象和测试基线不是同一个东西时，
+    #: 得有一条专门钉住它的测试。
+    check("默认 yaku_grad 是开的（生产口径）",
+          PotentialConfig().yaku_grad, True)
+    check("  默认 scale 是 1.0（归一化没进生产）",
+          PotentialConfig().scale, 1.0)
+    check("  默认 yaku_prob 仍是关的",
+          PotentialConfig().yaku_prob, False)
+
+    #: 依据是 `probe_yaku_calib.py` 量出来的出场率（108 万决策点、16,889 次和牌、
+    #: 4 个相同 bot 自对抗）。这四项分值最高，却是最不参与真实决策的一批：
+    #:
+    #: | 项 | 老非零率 | 最高桶成役率 | 病 |
+    #: |---|---|---|---|
+    #: | 对对和 | 97.56% | 0.42% | 几乎每手都拿 6.0 分，从不促成 |
+    #: | 混一色 | 0.39%  | 23.70% | 二值，只在快做成时才给分 |
+    #: | 清一色 | 0.02%  | —      | 二值 + 与混一色双计 |
+    #: | 一杯口 | 0.91%  | 20.11% | 二值 |
+    #:
+    #: 改完的非零率是 53.9% / 27.4% / 18.2% / 13.3%。
+    S_CS = "1m 2m 3m 4m 5m 6m 7m 8m 9m 1m 2m 3m 4m"      # 清一色
+    S_HS = "1m 2m 3m 4m 5m 6m 7m 8m 9m 1m 2m E E"        # 混一色（带 2 张字牌）
+    S_EVEN = "1m 2m 3m 4p 5p 6p 7s 8s 9s E E 5m 5m"      # 三门均衡
+    S_P1 = "1m 4m 7m 1p 4p 7p 1s 4s 7s 2m 5p 8s E"       # 一对都没有
+    S_P4 = "1m 1m 4m 4m 7p 7p 2s 2s 3p 5p 6m 8m E"       # 4 对子
+    S_R2 = "2m 2m 3m 3m 5p 6p 7p 1s 2s 3s 5m 6m E"       # 2233 连对
+    S_R3 = "2m 2m 3m 3m 4m 4m 5p 6p 7p 1s 2s 3s E"       # 223344
+
+    #: **默认关**——这四处改动会显著改变 `yaku_value` 的量级，先留着 A/B。
+    _p = parts(S_CS)
+    check("默认关：清一色手牌仍双计（6 + 12）",
+          (_p["混一色"], _p["清一色"]), (6.0, 12.0))
+    check("默认关：2233 连对不给一杯口", parts(S_R2)["一杯口"], 0.0)
+    _p = parts(S_EVEN)
+    check("默认关：三门均衡也能拿到一点对对和", _p["对对和"] > 0, True)
+
+    #: 清一色手牌当然也满足混一色，两条路都给引导。**这里不做「接管」**：
+    #: 潜在分不是番数结算，不需要最高点法那一套。老版叠成 `6 + 12 = 18` 被
+    #: 当成 bug 修掉过，那是把「分项加总」和「一手牌算几番」混为一谈了——
+    #: 逐项加总本来就该让两条同方向的路叠加。
+    _p = parts(S_CS, yaku_grad=True)
+    check("grad：清一色手牌两条路都给（混一色 6 + 清一色 12）",
+          (_p["混一色"], _p["清一色"]), (6.0, 12.0))
+    check("grad：真正的混一色手牌给满 6.0",
+          parts(S_HS, yaku_grad=True)["混一色"], 6.0)
+
+    #: **水滴的底部：给分，但很少。** 老版是二值（0 或 6.0），上一版是门禁
+    #: （硬切 0）。用户 2026-12-10 16:32 定的是第三条路——
+    #: 「对对需要高非零率（但其中低分占比高，水滴样结构）」。
+    #: 三门均衡既不是混一色、也不该被硬切：它拿到零点几分的「方向信号」。
+    _low = parts(S_EVEN, yaku_grad=True)["混一色"]
+    check("grad：三门均衡只拿到水滴底部的一点（>0 且 <1）",
+          (0.0 < _low < 1.0), True)
+
+    #: **清一色必须有「一张字牌都没有」这道硬条件。** 字牌对清一色不是
+    #: 「离得远」，是「这条路根本不存在」。上一版把它写成
+    #: `len(num) == len(tiles)` 之后**仍然**拿主花色占比当进度，于是
+    #: 「无字牌 + 主花色 6 成」也拿到 `12 × prog ≈ 2.2` 分——实测 16.7% 的
+    #: 决策点白拿清一色分，而清一色的真实成役率是 **0 / 2451**。
+    S_HAS_Z = "1m 2m 3m 4m 5m 6m 7m 8m 9m 1m 2m 3m E"
+    #: **`yaku_grad` 开着时不再硬切**（用户 2026-12-10 18:0x：「结构性门禁是和牌
+    #: 的门禁，不一定是做牌的门禁」）。「一张字牌都没有」是和牌条件，做牌途中
+    #: 手里留着字牌完全正常——它们只是还没被打掉。换成 `_honor_cost` 的分级阻力。
+    _hz = parts(S_HAS_Z, yaku_grad=True)["清一色"]
+    check("grad：同门到底带 1 张字牌 → 被压但不归零", _hz > 0.0, True)
+    check("  且远低于无字牌版（<30%）",
+          _hz < parts(S_CS, yaku_grad=True)["清一色"] * 0.30, True)
+    check("  老路径仍然是 0（门禁版）", parts(S_HAS_Z)["清一色"], 0.0)
+    check("  同一手走混一色，给满 6.0",
+          parts(S_HAS_Z, yaku_grad=True)["混一色"], 6.0)
+
+    check("grad：一对都没有 → 不算对对和",
+          parts(S_P1, yaku_grad=True)["对对和"], 0.0)
+    #: 4 对子：老版线性 `6 × done/want`，grad 压成平方。**非零率一点不降**，
+    #: 变的是形状——这正是水滴和对门禁（硬切到 0）的区别。
+    _p4_old = parts(S_P4)["对对和"]
+    _p4_new = parts(S_P4, yaku_grad=True)["对对和"]
+    check("grad：4 对子仍算对对和（非零率不降）", _p4_new > 0, True)
+    check("  但被水滴压扁成进度的平方",
+          round(_p4_new, 6), round(6.0 * (_p4_old / 6.0) ** 2, 6))
+
+    #: `yaku_drop_k = 1` 退化回老版线性——这个开关不改变「有没有这一项」，
+    #: 只改分布。留这条是为了 A/B 时能把「形状」和「有没有」分开。
+    check("grad：k=1 退化线性，分值和老版逐位相同",
+          round(parts(S_P4, yaku_grad=True, yaku_drop_k=1.0)["对对和"], 9),
+          round(_p4_old, 9))
+
+    #: 一杯口按**最长连续对子段**给进度：段长 2 → 0.5，段长 3 → 1.0。
+    #: 段长 2 确实只差一张（摸 1 成 112233、摸 4 成 223344），给一半不是白送。
+    check("grad：2233 给半份一杯口", parts(S_R2, yaku_grad=True)["一杯口"], 0.75)
+    check("grad：223344 给满份", parts(S_R3, yaku_grad=True)["一杯口"], 1.5)
+
+    #: ── 线外的东西在拉你走另一条路 ──
+    #:
+    #: 用户 2026-12-10 16:42 给的反例：
+    #:
+    #:     3m 4m 5m 6m 7m 2p 3p E E E 1s 9s 白
+    #:
+    #: 「这个牌例按照经验一般不做，因为在其他花色有两面搭子」。`2p3p` 是另一条
+    #: 路的好搭子，留着它就是在偏离混一色；而 `1s` `9s` 那种孤立幺九随时能打掉，
+    #: 不阻碍。只看「在线上几张」分不出这两种——上一版把同一手算成 2.37
+    #: （40% 满分，按「d=4 早巡可做」的锚点该判「可做」），判错了。
+    S_OFF_RUN = "3m 4m 5m 6m 7m 2p 3p 1s 9s E E E P"     # 线外有个 23p 两面
+    S_OFF_NONE = "3m 4m 5m 6m 7m 2p 9p 1s 9s E E E P"    # 线外全是孤立牌
+    _with = parts(S_OFF_RUN, yaku_grad=True, yaku_drop_k=1.5)["混一色"]
+    _without = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5)["混一色"]
+    #: 进度本身：13 张里有 9 张站在这条路上（5 张 m + 4 张字牌），
+    #: 除掉理论均衡点 1/3。期望值都从这个式子推，不硬编码浮点数。
+    _prog = (9 / 13 - 1 / 3) / (2 / 3)
+    check("线外两面搭子把混一色压到一半以下", _with < _without * 0.5, True)
+    check("  线外孤立牌不压", round(_without, 6),
+          round(6.0 * _prog ** 1.5, 6))
+    #: 一个两面 = `_run_strength` 的 0.5，系数 2.0 → `1/(1+1.0) = 0.5`，
+    #: 再套 `_drop(k=1.5)`。上面的 `0.5` 是这么来的，不是另拍的阈值。
+    check("  系数 2.0 的读数：一个两面让这条路减半",
+          round(_with, 6), round(6.0 * (_prog / 2.0) ** 1.5, 6))
+
+    #: 用户 16:5x：「再加一个宝牌是否在线内，对整个判断标准的影响」，
+    #: 16:53 定了刻度：「线外宝牌推荐按 3 分左右的标准惩罚」。
+    #:
+    #: 这是**减法**，不是乘性减半——两者给出的曲线不同：乘性永远不为 0，
+    #: 减法一张就能把一手普通的混一色倾向打没。宝牌是确定落袋的番，
+    #: 所以该按「先亏一番」扣，而不是按百分比打折。
+    _in = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5,
+                dora=frozenset({to_id("3m")}))["混一色"]
+    _out = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5,
+                 dora=frozenset({to_id("2p")}))["混一色"]
+    _out2 = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5,
+                  dora=frozenset({to_id("2p"), to_id("9p")}))["混一色"]
+    check("宝牌在主门内 → 不罚", round(_in, 6), round(_without, 6))
+    #: 用户 2026-12-10 17:14：「早巡 d＝4、没有线外搭子、**有一张线外宝牌的牌
+    #: 也可以考虑做**」。而 `d=4` 的基础分只有 1.74/2.37，扣满 3 分就归零，
+    #: 和这条经验相反。所以扣法是「扣 3 分，但每张最多扣掉一半」：
+    #:
+    #:     值 = max(值 − 3×张数, 值 × 0.5^张数)
+    #:
+    #: `honitsu = 6.0` 时两式相等，所以「3 分」是满分处的上界；低分段实际
+    #: 只扣一半。这条测试钉的是「不归零」那一半。
+    check("宝牌在线外 1 张 → 最多扣一半", round(_out, 6),
+          round(_without * 0.5, 6))
+    check("宝牌在线外 2 张 → 再减半（不是同一个半折兜住）",
+          round(_out2, 6), round(_without * 0.25, 6))
+    #: 值 ≤ 6 时「扣一半」永远比「扣 3 分」宽松，所以实际都停在下限上。这条
+    #: 钉住的是「不是清零」——接近成品的扣完还剩一半。
+    S_NEAR = "2m 3m 4m 5m 6m 7m 8m 1p 9p E E E P"       # d=2
+    _near = parts(S_NEAR, yaku_grad=True, yaku_drop_k=1.5)["混一色"]
+    _near1 = parts(S_NEAR, yaku_grad=True, yaku_drop_k=1.5,
+                   dora=frozenset({to_id("1p")}))["混一色"]
+    check("接近成品的扣完还剩一半", round(_near1, 6), round(_near * 0.5, 6))
+    #: 字牌宝牌不算线外：混一色允许字牌，做混一色时它本来就在线上。
+    _z = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5,
+               dora=frozenset({to_id("E")}))["混一色"]
+    check("字牌宝牌 → 不罚（它在混一色的线上）", round(_z, 6), round(_without, 6))
+    #: 宝牌不在手里就没有「打掉它」的成本。
+    _absent = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5,
+                    dora=frozenset({to_id("5s")}))["混一色"]
+    check("宝牌不在手上 → 不罚", round(_absent, 6), round(_without, 6))
+
+    #: `dora_types` 把指示牌翻成宝牌种类，并带上三种赤五（赤五永远 1 番）。
+    _d = dora_types([to_id("3m")])
+    check("dora_types：指示牌 3m → 宝牌 4m + 三种赤五",
+          sorted(_d), sorted([to_id("4m"), to_id("5m"), to_id("5p"), to_id("5s")]))
+
+    #: ── 巡目：还剩多少巡，够不够补上那几张 ──
+    #:
+    #: 用户 2026-12-10 16:32 的第二个锚点：「如果搭子（特别是字牌/幺九牌等
+    #: 容易碰的对子）足够的话，**早巡的 d＝4 一般会判定为『可做』**」。
+    #: `d = 4` 要 `4 × 3.5 = 14` 巡，一局才 17.5 巡——早巡够、晚巡不够。
+    #:
+    #: 只看「差几张」的版本对同一个 `d` 在任何巡目给同样的分，那就把
+    #: 「还剩 3 巡、还差 4 张」和「刚开局、还差 4 张」判成了一样。
+    _cfg = PotentialConfig(yaku_grad=True, yaku_drop_k=1.5)
+    check("_time_ok：已经做成（gap=0）恒为 1", _time_ok(0, 18, _cfg), 1.0)
+    check("_time_ok：早巡够用 → 1", _time_ok(4, 0, _cfg), 1.0)
+    check("_time_ok：一局用完了 → 0", _time_ok(4, 18, _cfg), 0.0)
+    check("_time_ok：晚巡按比例打折", round(_time_ok(4, 14, _cfg), 6),
+          round(3.5 / 14.0, 6))
+
+    _t0 = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5, turn=0)["混一色"]
+    _t3 = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5, turn=3)["混一色"]
+    _t9 = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5, turn=9)["混一色"]
+    _t15 = parts(S_OFF_NONE, yaku_grad=True, yaku_drop_k=1.5, turn=15)["混一色"]
+    #: 「早巡可做」：0~3 巡时剩余巡数（17.5 / 14.5）都盖得住 14 巡，不罚。
+    check("早巡（0 / 3 巡）d=4 仍算可做",
+          (round(_t0, 6), round(_t3, 6)),
+          (round(_without, 6), round(_without, 6)))
+    check("晚巡同一个 d 一路掉下来", _t0 > _t9 > _t15, True)
+    check("  15 巡时只剩不到一成", _t15 < _t0 * 0.1, True)
+    #: 已经做成的牌（d=0）不受巡目影响——不需要再摸牌，时间够不够都无所谓。
+    _done0 = parts(S_HS, yaku_grad=True, yaku_drop_k=1.5, turn=0)["混一色"]
+    _done15 = parts(S_HS, yaku_grad=True, yaku_drop_k=1.5, turn=15)["混一色"]
+    check("已经做成的混一色不受巡目影响", round(_done0, 6), round(_done15, 6))
+
+    print("\n── yaku_grad 扩充：混全带 / 混老头 / 三色同刻 / 三暗刻 / 平和 ──")
+
+    #: 2026-12-10 17:5x，用户：「在当前役组下的 grad 已经没有太多问题，请扩充
+    #: 其他役种」。选这 5 项的依据是 `牌谱/yaku_calib.npz`（1,085,888 个决策点）
+    #: 里「分值 ÷ 最高桶成役率」——虚高最严重的五个：
+    #:
+    #: | 项 | 分值 | 最高桶成役率 | 虚高程度 |
+    #: |---|---|---|---|
+    #: | 混老头 | 3.0 | **0.00%** | ∞（5,205 个样本一个没做成） |
+    #: | 三色同刻 | 3.0 | 0.72% | 417 |
+    #: | 混全带 | 3.5 | 1.01% | 347 |
+    #: | 三暗刻 | 2.5 | 2.85% | 88 |
+    #: | 平和 | 2.0 | 21.35% | 形状健康，病在进度门禁 |
+    #:
+    #: 断幺 / 役牌 / 三色 / 一通 / 七对子 那 5 项单调，走 `yaku_prob`，不在这里。
+
+    # ── 混全带 / 纯全带 ──
+    #: `_yao_groups` = 1（123m）+ 0.5（79p 嵌张）+ 0.5（79s 嵌张）= 2.0，进度 2/4。
+    #: 2026-12-12 之前是 3.0：`123m` 下面的 `12m` / `13m` 又各算 0.5，一组已经
+    #: 成形的顺子被记了两遍（修法见 `_yao_groups`）。
+    S_CH = "1m 2m 3m 1p 4p 7p 1s 4s 7s 9m 9p 9s E"
+    _old = parts(S_CH)["混全带"]
+    _new = parts(S_CH, yaku_grad=True)["混全带"]
+    near("老版混全带 = 3.5 × 2/4", _old, 3.5 * 0.5, 1e-9)
+    near("grad 混全带 = 3.5 × 0.5²", _new, 3.5 * 0.5 ** 2, 1e-9)
+    check("grad：非零不变、值变小（水滴，不是门禁）",
+          (_new > 0) and (_new < _old), True)
+    #: 纯全带是混全带的上位，按比例跟着缩——不是独立一项。
+    S_CH_J = "1m 2m 3m 1p 4p 7p 1s 4s 7s 9m 9p 9s 5s"
+    near("老版：纯全带 = 3.5 × 2/4 × (2.5/3.5)",
+         parts(S_CH_J)["纯全带"], 2.5 * 0.5, 1e-9)
+    near("grad：纯全带 = 3.5 × 0.5² × (2.5/3.5)",
+         parts(S_CH_J, yaku_grad=True)["纯全带"], 2.5 * 0.5 ** 2, 1e-9)
+
+    #: **一处顺子只算一次**（2026-12-12）。`1p2p3p` 修复前同时命中 `12` 和
+    #: `13` 两个子搭子，一组顺子被算成 2.0 组——而混全带的进度是
+    #: `groups / need` 再过 `_drop` 平方，虚高的一倍直接变成分数。
+    near("一段 123p 只算 1 组（子搭子不重复）",
+         _yao_groups(counts_of([to_id(x) for x in
+                                "1p 2p 3p 5m 5m 6s 6s 7s 7s".split()])),
+         1.0, 1e-9)
+
+    #: **中张刻子一票否决**（2026-12-12）。`555p` 占着一组面子却永远带不了
+    #: 幺九，而混全带要求「每一组都带」——这手是死的，不是「进度低」。
+    #: 用户在原话里点破的正是这一条：`666p` 摆在手牌里，`yaku_parts` 却仍然
+    #: 按「有几组带幺九」给分，把「拆掉 555m 打 5m」顶到了第一位。
+    _dead = parts("1m 2m 3m 7m 8m 9m 5p 5p 5p 1p 1p 9p 9p")
+    check("中张刻子 → 混全带 0", _dead["混全带"], 0.0)
+
+    #: **进度门禁被换成水滴。** 老路径那道 `_OLD_CHANTA_PROGRESS_MIN = 0.34`
+    #: 把 `prog < 0.34` 的手牌硬切成 0（2026-12-11 之前它是 `PotentialConfig`
+    #: 字段 `chanta_progress_min`，因默认配置下完全不参与计算而删除）；这手牌「两张孤张幺九对子 + 一张字牌对子」，
+    #: 幺九占比 7/13 过得了路线门禁，但 groups 只有 1.0 → prog 0.25。
+    S_CH_LOW = "1m 4m 7m 1p 4p 7p 1s 4s 9s 9s E E P"
+    check("老版：prog < 0.34 直接 0", parts(S_CH_LOW)["混全带"], 0.0)
+    _low = parts(S_CH_LOW, yaku_grad=True)["混全带"]
+    near("grad：同样的手牌拿到 3.5 × 0.25²", _low, 3.5 * 0.25 ** 2, 1e-9)
+
+    # ── 混老头 ──
+    #: 用户 17:5x：「考虑三对起赋分，清老头同」。混老头要 4 组幺九刻子 + 1 个
+    #: 雀头，手里连三组对子都没有就是另一手牌，不该拿到这条路的分数。
+    #: 老版 `1 − 中张占比` 在门禁内恒 ≥ 0.75，等于过门禁就白拿三大半。
+    S_HR_FULL = "1m 1m 1m 9p 9p 9p 1s 1s 9s 9s E E P"       # 幺九字牌 5 组
+    S_HR_PAIR = "1m 1m 9p 9p 1s 1s 9s 9s E E P P 2m"         # 6 组 + 1 张中张
+    S_HR_2 = "1m 1m 9p 9p 1s 4s 7s E P 9s 1p 2m F"           # 只有 2 组
+    _full_old = parts(S_HR_FULL)["混老头"]
+    _pair_old = parts(S_HR_PAIR)["混老头"]
+    near("老版：三个刻子的全幺九 = 3.0（中张 0）", _full_old, 3.0, 1e-9)
+    near("老版：六个对子 + 一张中张 = 3.0 × 12/13",
+         _pair_old, 3.0 * 12 / 13, 1e-9)
+    _full_new = parts(S_HR_FULL, yaku_grad=True)["混老头"]
+    _pair_new = parts(S_HR_PAIR, yaku_grad=True)["混老头"]
+    #: 进度是 `(刻子 + 0.35 × 对子) / (need + 1)`（用户 18:1x 定的公式）。
+    #: `S_HR_FULL`：2 刻（1m / 9p）+ 3 对（1s / 9s / E）→ (2+1.05)/5 = 0.61。
+    near("grad：2 刻 3 对 = 0.61，平方后 × 3.0",
+         _full_new, 3.0 * 0.61 ** 2, 1e-9)
+    #: `S_HR_PAIR`：0 刻 + 6 对 → 0.35×6/5 = 0.42，再乘「无中张」12/13。
+    near("grad：6 对 = 0.42，乘 (12/13) 后平方",
+         _pair_new, 3.0 * (0.42 * 12 / 13) ** 2, 1e-9)
+    #: **三对起赋分**：2 组 < 门槛 → 0 分（老版过门禁就给了 2.31）。
+    near("老版：2 组的手牌仍然拿到 3.0 × 10/13", parts(S_HR_2)["混老头"],
+         3.0 * 10 / 13, 1e-9)
+    check("grad：不到 3 组 → 0 分",
+          parts(S_HR_2, yaku_grad=True)["混老头"], 0.0)
+
+    # ── 清老头 / 字一色 / 绿一色（新增役种）──
+    #: 用户 2026-12-10 18:0x：「绿一色、字一色加入，判定方式类似于清老头，符合
+    #: 标准的 3 对或以上赋分」。三项共用「三对起 + 组数 / 5」，差别只在门禁和分子。
+    S_CR = "1m 1m 1m 9m 9m 9m 1p 1p 9p 9p 1s 1s 9s"        # 清老头：全幺九
+    S_CR_Z = "1m 1m 1m 9m 9m 9m 1p 1p 9p 9p 1s 1s E"        # 清老头 + 一张字牌
+    near("清老头：2 刻 3 对 → 12 × 0.61",
+         parts(S_CR)["清老头"], 12.0 * 0.61, 1e-9)
+    near("grad：同样 0.61，平方", parts(S_CR, yaku_grad=True)["清老头"],
+         12.0 * 0.61 ** 2, 1e-9)
+    check("老路径：带字牌 → 清老头 0（门禁版）", parts(S_CR_Z)["清老头"], 0.0)
+    _crz = parts(S_CR_Z, yaku_grad=True)["清老头"]
+    check("grad：带 1 张字牌被压但不归零", _crz > 0.0, True)
+    #: 1 张孤张字牌 → `_honor_cost = 1.0` → `0.61 / 1.5`，再平方。
+    near("  精确值 12 × (0.61/1.5)²", _crz, 12.0 * (0.61 / 1.5) ** 2, 1e-9)
+
+    S_TSU = "E E E S S S W W W N N P P"                      # 字一色：全字牌
+    S_TSU_N = "E E S S W W N N P P 5m 5p 7p"                 # 5 组 + 3 张数牌
+    near("字一色：3 刻 2 对 = 0.74 → 12 × 0.74",
+         parts(S_TSU)["字一色"], 12.0 * 0.74, 1e-9)
+    near("  grad：平方", parts(S_TSU, yaku_grad=True)["字一色"],
+         12.0 * 0.74 ** 2, 1e-9)
+    check("老路径：带数牌 → 字一色 0（门禁版）", parts(S_TSU_N)["字一色"], 0.0)
+    _tn = parts(S_TSU_N, yaku_grad=True)["字一色"]
+    check("grad：带 3 张数牌被压但不归零", _tn > 0.0, True)
+    near("  精确值 12 × (0.35 × 10/13)²", _tn,
+         12.0 * (0.35 * 10 / 13) ** 2, 1e-9)
+    #: **字一色的手牌必然满足混老头**，两条路叠加（同清老头 ↔ 混老头）。
+    check("  同一手同时拿到混老头（全字牌 ⊂ 全幺九字牌）",
+          parts(S_TSU, yaku_grad=True)["混老头"] > 0.0, True)
+
+    S_RYU = "2s 2s 2s 3s 3s 3s 4s 4s 4s 6s 6s 6s F"         # 绿一色：全绿
+    S_RYU_N = "2s 2s 2s 3s 3s 3s 4s 4s 4s 6s 6s 6s 5s"      # 带一张 5s
+    near("绿一色：全绿 4 组 → 12 × 4/5", parts(S_RYU)["绿一色"], 9.6, 1e-9)
+    near("grad：绿一色 4 组 → 12 × (4/5)²",
+         parts(S_RYU, yaku_grad=True)["绿一色"], 12.0 * 0.8 ** 2, 1e-9)
+    check("老路径：带 5s → 绿一色 0（门禁版）", parts(S_RYU_N)["绿一色"], 0.0)
+    _ry = parts(S_RYU_N, yaku_grad=True)["绿一色"]
+    check("grad：带一张非绿牌被压但不归零", _ry > 0.0, True)
+
+    # ── 小四喜 / 大四喜（新增，走档位）──
+    S_SSS = "E E E S S S W W W N N 5m 5p"                    # 三刻一对
+    S_SS3 = "E E E S S S W W W N 5m 5p 7p"                   # 三刻无对
+    S_DSS = "E E E S S S W W W N N N 5m"                      # 四刻
+    near("小四喜：三刻一对 → 12.0", parts(S_SSS)["小四喜"], 12.0, 1e-9)
+    near("小四喜：三刻无对 → 12 × 0.7", parts(S_SS3)["小四喜"], 8.4, 1e-9)
+    near("大四喜：四刻 → 24.0", parts(S_DSS)["大四喜"], 24.0, 1e-9)
+    #: **大四喜和小四喜互斥**（同一条路的上下档，不像混一色 ↔ 清一色那样叠加）。
+    check("大四喜成立时小四喜不再给分", parts(S_DSS)["小四喜"], 0.0)
+
+    # ── 三色同刻 ──
+    S_SD2 = "2m 2m 2m 2p 2p 2p 1s 4s 7s 3m 5m 8m E"
+    S_SD3 = "2m 2m 2m 2p 2p 2p 2s 2s 2s 1m 5m 9m E"
+    S_SD1 = "2m 2m 2m 2p 2p 2s 2s 1m 5m 9m 1p 5p 7s"
+    near("老版：两门同刻 = 3.0 × 0.5", parts(S_SD2)["三色同刻"], 1.5, 1e-9)
+    #: **两门齐那一档不动**——它离成役只差一门，压它等于改档位语义。
+    near("grad：两门同刻仍是 3.0 × 0.5",
+         parts(S_SD2, yaku_grad=True)["三色同刻"], 1.5, 1e-9)
+    near("grad：三门齐拿满分 3.0",
+         parts(S_SD3, yaku_grad=True)["三色同刻"], 3.0, 1e-9)
+    #: **只压最远那一档**（一门刻子 + 另两门各一对）。
+    near("老版：一门刻 + 两对 = 3.0 × 0.3", parts(S_SD1)["三色同刻"], 0.9, 1e-9)
+    near("grad：压到 3.0 × 0.3²", parts(S_SD1, yaku_grad=True)["三色同刻"],
+         3.0 * 0.09, 1e-9)
+
+    # ── 三暗刻 ──
+    S_AT2 = "1m 1m 1m 5p 5p 5p 2s 3s 4s 7m 8m 9m E"
+    S_AT1 = "1m 1m 1m 5p 6p 7p 2s 3s 4s 7m 8m 9m E"
+    near("老版：两个暗刻 = 2.5 × 2/3", parts(S_AT2)["三暗刻"],
+         2.5 * 2 / 3, 1e-9)
+    near("grad：两个暗刻 = 2.5 × (2/3)²", parts(S_AT2, yaku_grad=True)["三暗刻"],
+         2.5 * (2 / 3) ** 2, 1e-9)
+    near("grad：一个暗刻 = 2.5 × (1/3)²", parts(S_AT1, yaku_grad=True)["三暗刻"],
+         2.5 * (1 / 3) ** 2, 1e-9)
+    check("grad：一个暗刻被压得比两个狠",
+          parts(S_AT1, yaku_grad=True)["三暗刻"]
+          < parts(S_AT2, yaku_grad=True)["三暗刻"], True)
+
+    # ── 四暗刻 ──
+    #: 用户 17:5x：「三暗刻/四暗刻按进度」。老版是固定两档（三刻 0.35 / 四刻 1.0），
+    #: grad 版改成 `暗刻数 / 4`——三刻 0.75、四刻 1.0。门禁 `dark >= 3` 保留：
+    #: 两个暗刻离四暗刻还差两次自摸。
+    S_AT_3D = "1m 1m 1m 5p 5p 5p 2s 2s 2s 7m 8m E E"
+    S_AT_4D = "1m 1m 1m 5p 5p 5p 2s 2s 2s 7m 7m 7m E"
+    near("老版：三个暗刻 = 12 × 0.35", parts(S_AT_3D)["四暗刻"], 4.2, 1e-9)
+    near("grad：三个暗刻 = 12 × 3/4",
+         parts(S_AT_3D, yaku_grad=True)["四暗刻"], 9.0, 1e-9)
+    near("grad：四个暗刻 = 12（满）",
+         parts(S_AT_4D, yaku_grad=True)["四暗刻"], 12.0, 1e-9)
+
+    # ── 平和 ──
+    #: `_OLD_HEIPING_PROGRESS_MIN = 0.50`（原 `PotentialConfig` 字段
+    #: `heiping_progress_min`，2026-12-11 删除）把「往顺子路线走、但中张搭子还
+    #: 不够一半」的手牌判 0，而那些正是两向听的正常牌。
+    S_HP_LO = "2m 3m 1p 4p 7p 1s 4s 7s 9m 9p 9s 5p 8p"
+    check("老版：搭子分不到 need 一半 → 0", parts(S_HP_LO)["平和"], 0.0)
+    _hp = parts(S_HP_LO, yaku_grad=True)["平和"]
+    #: **不压缩**，只拆门禁：值就是 `2.0 × prog`，和线性口径逐位相同。
+    check("grad：同样的手牌拿到方向分（不压缩）", (0.0 < _hp < 2.0), True)
+    #: **三道结构门禁也换成了乘性阻力**（用户 18:0x）。有刻子的手牌不再判 0，
+    #: 而是被 `1 + 1.5 × 刻子数` 压下去——「没有刻子」是**和牌时**的条件，做牌
+    #: 途中手里的刻子可以拆，不该等于「这手牌没在走顺子路线」。
+    S_HP_TRI = "1m 1m 1m 2p 3p 4p 5s 6s 7s 8s 9s 2m 3m"
+    _tri = parts(S_HP_TRI, yaku_grad=True)["平和"]
+    check("grad：有刻子被重压（但不归零）", 0.0 < _tri < 0.6, True)
+    check("  老路径仍然是 0（门禁版）", parts(S_HP_TRI)["平和"], 0.0)
+
+    print("\n── yaku_prob：5 项按真实成役率换刻度 ──")
+
+    #: 依据：`probe_yaku_calib.py` 里唯一**单调且有区分度**的 5 项（断幺 / 役牌 /
+    #: 三色 / 一通 / 七对子）。它们的进度函数是对的，只有刻度是拍的——老算法把
+    #: 「完成度 2 分」当「完成度 4 分」的一半，数据说那是 0.16% 对 24.1%。
+    #:
+    #: `_PROB_B` 让**新分值的均值 = 老均值**，所以量级不变、下游的
+    #: `potential_pts_per_point` / `Weights.yaku` 不用跟着重调；变的是分布。
+    from mjbot.potential import _prob_score
+
+    S_DY_LO = "1m 4m 7m 1p 4p 7p 1s 4s 7s 2m 5p 8s E"      # 断幺散牌
+    S_DY_HI = "2m 3m 4m 5m 6m 7m 3p 4p 5p 6s 7s 8s 8s"     # 断幺听牌
+    S_YK3 = "C C C 2m 3m 4m 5p 6p 7p 3s 4s 5s E"            # 役牌刻子
+
+    #: **这一组必须用生产分值。** `_PROB_CURVE` 的 x 轴是按生产分值 dump 的
+    #: （`danyao_a=1.538` / `yakuhai_triplet=4.135` / `sanshoku=3.556` /
+    #: `ittsu=3.588` / `chiitoi=4.684`，见 9.129），而 `_TEST_SCORES` 钉的是
+    #: 9.129 **之前**的旧值。拿旧分值去查按新刻度生成的曲线，raw 会整体偏小
+    #: 1/1.538，落点全错——2026-12-11 重拟曲线后这几条就红了，红的原因跟曲线无关。
+    _PROD = dict(danyao_a=1.538, yakuhai_triplet=4.135, yakuhai_pair=2.274,
+                 yakuhai_single=0.517, sanshoku=3.556, ittsu=3.588,
+                 chiitoi=4.684)
+
+    check("默认关：断幺还是老公式（散牌 0.84，`danyao_a=1.0`）",
+          round(parts(S_DY_LO, danyao_a=1.0)["断幺"], 4), 0.84)
+    check("prob：断幺散牌被压低",
+          parts(S_DY_LO, yaku_prob=True, **_PROD)["断幺"]
+          < parts(S_DY_LO, **_PROD)["断幺"], True)
+    check("prob：断幺听牌被放大",
+          parts(S_DY_HI, yaku_prob=True, **_PROD)["断幺"]
+          > parts(S_DY_HI, **_PROD)["断幺"], True)
+    check("prob：役牌刻子被放大",
+          parts(S_YK3, yaku_prob=True, **_PROD)["役牌"]
+          > parts(S_YK3, **_PROD)["役牌"], True)
+    #: **进度 0 必须仍然是 0 分。** 曲线存的是 `P(x) − P(0)`，就是为了这个——
+    #: 不减的话每手牌都白拿一点底分，那正是 `对对和` 原来的病。
+    check("prob：没有役牌时仍然是 0",
+          parts("1m 2m 3m 4p 5p 6p 7s 8s 9s 2m 3m 4s 5s",
+                yaku_prob=True)["役牌"], 0.0)
+    #: 曲线必须单调——概率随进度不降是硬约束，PAVA 就是为它做的。
+    _pts = [i * 0.4 for i in range(11)]
+    for _k in ("断幺", "役牌", "七对子"):
+        _vs = [_prob_score(_k, p) for p in _pts]
+        check(f"prob：`{_k}` 曲线单调",
+              all(a <= b + 1e-12 for a, b in zip(_vs, _vs[1:])), True)
+    #: **混全带的门禁不能跟着换刻度的量纲走。** 那条门禁原来写的是
+    #: `out["断幺"] < 2.0`；断幺换刻度之后这个阈值就失去意义了（新值整体尺度
+    #: 不同），所以改成用未换刻度的 `danyao_raw`。这里造一手「断幺 raw 高、
+    #: 但幺九也多」的牌，验证两种配置下混全带都不给分。
+    S_MIXED = "1m 1m 2m 3m 7m 8m 9m 1p 1p 2p 3p E E"
+    check("换刻度不影响混全带的门禁判定",
+          (parts(S_MIXED, yaku_prob=True)["混全带"] > 0)
+          == (parts(S_MIXED)["混全带"] > 0), True)
+
+    print("\n── yaku_jitter_seed：标定误差敏感度探针 ──")
+
+    #: 这组开关**不参与任何默认路径**（`seed=0` 就是原样返回）。它存在的唯一
+    #: 目的是回答「19 项役分值标定到多准才有意义」——人类牌谱只能定这些分值的
+    #: 相对排序、定不了刻度，所以「整体人类标定」没有可行解；先量出「标不准会
+    #: 掉多少分」，这个开放问题才可能被消解掉。
+    from dataclasses import fields as _dcfields
+
+    import mjbot.potential as _pot
+
+    def _v(spec, **kw):
+        _hand = counts_of([to_id(x) for x in spec.split()])
+        #: **扰动探针必须在老分值路径下跑**（`yaku_pph = 0`）。开着新公式时
+        #: 分值要过 P 曲线，低段是平台（混一色 x < 0.1077 全是 0）、上界会
+        #: clamp（混一色 x 上界 6.0191 < 满分 `honitsu = 6.926`），扰动被吞掉
+        #: 是曲线的性质，不是 `_JITTER_FIELDS` 漏项。
+        kw.setdefault("yaku_pph", 0.0)
+        return _pot.yaku_parts(_hand, cfg=PotentialConfig(**kw))
+
+    _S1 = "1m 2m 3m 4m 5m 6m 7m 8m 9m 2m 3m S S"      # 混一色
+    _S2 = "2m 3m 4m 5p 6p 7p 3s 4s 5s 6m 7m 8m 8s"    # 断幺 / 三色 / 平和
+
+    check("seed=0 与默认逐位相同", _v(_S1, yaku_jitter_seed=0), _v(_S1))
+    check("amp=0 等于不扰动", _v(_S1, yaku_jitter_seed=7, yaku_jitter_amp=0.0),
+          _v(_S1))
+    #: 因子必须是 seed 的**纯函数**：`yaku_parts` 一次决策要调几十次，因子每次
+    #: 都变的话测到的是「每手随机噪声」，不是「一组标定偏了」。
+    check("同 seed 两次逐位相同", _v(_S1, yaku_jitter_seed=7),
+          _v(_S1, yaku_jitter_seed=7))
+    check("不同 seed 结果不同",
+          _v(_S1, yaku_jitter_seed=7) != _v(_S1, yaku_jitter_seed=8), True)
+    #: 扰动不许泄漏到全局配置——`cfg=` 传进来的那份是拷贝，`current()` 得原样。
+    check("扰动不污染 current()",
+          _pot.current().yaku_jitter_seed, 0)
+
+    _real = {f.name for f in _dcfields(PotentialConfig)}
+    check("_JITTER_FIELDS 里全是真字段（防拼错）",
+          [x for x in _pot._JITTER_FIELDS if x not in _real], [])
+    #: **加新役时忘了往 `_JITTER_FIELDS` 补**，扰动实验会静悄悄漏项、结论偏乐观。
+    #: 这里用「触发了的每一项都必须变」代抓：因子恒 ≠ 1，所以非零项必然变。
+    for _spec, _tag in ((_S1, "混一色"), (_S2, "断幺/三色")):
+        _a, _b = _v(_spec), _v(_spec, yaku_jitter_seed=7)
+        _stuck = [k for k in _a if _a[k] and _b[k] == _a[k]]
+        check(f"{_tag} 手牌：所有非零项都变了（漏补 _JITTER_FIELDS？）",
+              _stuck, [])
+    _f = dict(_pot._jitter_factors(7, 0.3))
+    check("因子个数与字段数一致", len(_f), len(_pot._JITTER_FIELDS))
+    check("因子落在 exp(±0.3) 内",
+          all(0.74 < x < 1.36 for x in _f.values()), True)
+    #: 乘性扰动要左右对称，均值该贴着 1 附近；偏得远说明写成了 `1±amp` 的加法版
+    check("因子均值贴近 1（乘性对称）",
+          abs(sum(_f.values()) / len(_f) - 1.0) < 0.35, True)
+
+    # ── 三套役种数据的一致性（2026-12-10 20:5x 补）────────────────────
+    #:
+    #: **为什么要有这一段**：役种信息现在散在三个地方，各自服务一件事——
+    #:
+    #:     `YAKU_KEYS`        24 项的名字与**顺序**（`yaku_split` 元组的契约）
+    #:     `_YAKU_HAN`        14 项的真实番数（`han_split` 用它算丢番 / 剩番）
+    #:     `PotentialConfig`  24 项的分值（标定参数，会随数据变）
+    #:
+    #: 它们之间**没有代码级依赖**：加一个役、换一个顺序、拼错一个字段名，
+    #: 另外两处都不会报错。而 `DiscardOption.yaku_split` 是 24 元组，
+    #: `artifacts/fit_yaku_split.py` 按列对齐读它——顺序错了就是静默算错。
+    print("\n── 三套役种数据的一致性 ──")
+
+    _probe = counts_of([to_id(x) for x in
+                        "1m 2m 3m 4m 5m 6m 7m 8m 9m 2m 3m S S".split()])
+    _keys = list(_pot.yaku_parts(_probe).keys())
+    #: `potential.py` 里 `YAKU_KEYS` 的注释写着「`tests/test_potential.py`
+    #: 有一条钉住『`yaku_parts` 的键与它逐字一致』」。**那条以前并不存在**
+    #: （2026-12-10 20:5x 查实），这里补上——注释承诺的东西必须能执行，
+    #: 否则它只是句好话，而下一轮加役的人会相信它。
+    check("`yaku_parts` 的键与 `YAKU_KEYS` 逐字同序",
+          _keys, list(_pot.YAKU_KEYS))
+    #: **上一条其实抓不到「顺序改了」**：`yaku_parts` 的返回值是用
+    #: `dict.fromkeys(YAKU_KEYS)` 建的，改了常量两边会一起变。它只能抓
+    #: 「函数体里又被改回一份硬编码字典」那一种漂。真要钉住顺序得**硬抄一遍**：
+    #: `DiscardOption.yaku_split` 是 24 元组、`fit_yaku_split.py` 按列对齐读，
+    #: 顺序一变，之前拟合的 npz 列就全错位——而这不会报任何错。
+    check("`YAKU_KEYS` 的字面顺序（`yaku_split` 的线上契约）",
+          list(_pot.YAKU_KEYS),
+          ["断幺", "役牌", "混一色", "清一色",
+           "对对和", "三色", "一通", "混全带",
+           "纯全带", "七对子", "小三元", "一杯口",
+           "平和", "混老头", "三色同刻", "三暗刻",
+           "四暗刻", "国士", "大三元",
+           "清老头", "小四喜", "大四喜",
+           "字一色", "绿一色"])
+    check("键数是 24（`yaku_split` 元组的长度）", len(_keys), 24)
+    check("`YAKU_KEYS` 里没有重复项",
+          len(set(_pot.YAKU_KEYS)), len(_pot.YAKU_KEYS))
+
+    _real_fields = {f.name for f in _dcfields(PotentialConfig)}
+    check("`_YAKU_HAN` 引用的字段都真实存在（防改名漏改）",
+          [f for _n, f, *_ in _pot._YAKU_HAN if f not in _real_fields], [])
+    #: `_YAKU_HAN` 的役名必须在 `YAKU_KEYS` 里，否则 `han_split` 读不到那项、
+    #: 静默按 0 算——「丢几番」凭空少一项，而且不会报任何错。
+    check("`_YAKU_HAN` 的役名都在 `YAKU_KEYS` 里",
+          [n for n, *_ in _pot._YAKU_HAN if n not in _pot.YAKU_KEYS], [])
+    #: 番数表的单调性：副露番数不许超过门清番数（食い下がり只会降不会升）。
+    check("`_YAKU_HAN` 没有副露番数大于门清的项",
+          [(n, m, o) for n, _f, m, o, _b in _pot._YAKU_HAN if o > m], [])
+
+    check("`_PROB_CURVE` 与 `_PROB_B` 的键一致",
+          sorted(_pot._PROB_CURVE), sorted(_pot._PROB_B))
+    check("`_PROB_CURVE` 的役名都在 `YAKU_KEYS` 里",
+          [k for k in _pot._PROB_CURVE if k not in _pot.YAKU_KEYS], [])
+
+    #: ── `yaku_pph`（番数 × P × pph）的边界（2026-12-11）──
+    #:
+    #: 这一组守的是「两条路别串味」：`yaku_prob` 只认 5 项、`yaku_pph` 认 10 项。
+    #: 串了不会报错，只会让之前所有 `yaku_prob` 的 A/B 悄悄作废。
+    check("`_PROB5` 都在 `_PROB_CURVE` 里",
+          sorted(k for k in _pot._PROB5 if k not in _pot._PROB_CURVE), [])
+    check("`_PROB_HAN` 都在 `_PROB_CURVE` 里",
+          sorted(k for k in _pot._PROB_HAN if k not in _pot._PROB_CURVE), [])
+    check("`_PROB5` 是 `_PROB_HAN` 的子集",
+          sorted(k for k in _pot._PROB5 if k not in _pot._PROB_HAN), [])
+    check("`_PROB_HAN` 有 16 项", len(_pot._PROB_HAN), 16)
+    #: 番数要和 `_YAKU_HAN` 对得上——那张表是 `route_cost` 的口径，两处漂了就是
+    #: 「潜力分按 2 番算、丢失番数按 3 番算」，两边都不报错。三暗刻 / 四暗刻
+    #: 不在那张表里（它们不走 `route_cost`），按天凤规单写。
+    _han_ref = {n: m for n, _f, m, _o, _b in _pot._YAKU_HAN}
+    check("`_PROB_HAN` 的番数和 `_YAKU_HAN` 门清列一致（三暗刻 / 四暗刻除外）",
+          [(k, v, _han_ref[k]) for k, v in _pot._PROB_HAN.items()
+           if k in _han_ref and v != _han_ref[k]], [])
+
+    #: ── 四暗刻：**唯一手写**的曲线（2026-12-11）──
+    #:
+    #: 它的成役只有 19 个决策点、而且全部来自同一个半庄（有效样本 = 1 局），
+    #: `gen_prob_curve.py` 的 `MIN_HITS = 30` 永远标不出来。值是从「三暗刻左移
+    #: 一档 + 自摸折扣」外推的。下面几条钉住这个结构——**别在重新生成整张表时
+    #: 把它冲掉**，冲掉了不会报任何错，只会让四暗刻悄悄退回旧的 9 / 12。
+    check("`四暗刻` 曲线恰好三个节点，x 是它自己的 raw（0 / 9 / 12）",
+          [x for x, _y in _pot._PROB_CURVE["四暗刻"]], [0.0, 9.0, 12.0])
+    check("`四暗刻` 曲线单调不减（PAVA 的硬约束）",
+          [i for i in range(1, 3)
+           if _pot._PROB_CURVE["四暗刻"][i][1]
+           < _pot._PROB_CURVE["四暗刻"][i - 1][1]], [])
+    check("`四暗刻` 的番数是 13（役满，不在 `_YAKU_HAN` 里）",
+          (_pot._PROB_HAN["四暗刻"], "四暗刻" in _han_ref), (13, False))
+    #: 外推的两个节点必须**由三暗刻那一侧的值 × 自摸折扣**推得，不能在 `_PROB_CURVE`
+    #: 里被自由改写。这里重算一遍公式而不是抄结果：三暗刻 dark=2 = 739/110,258、
+    #: dark=3 = 211/685（都来自语料），折扣 0.26。
+    check("`四暗刻` 的两个节点 = 三暗刻同档 × 0.26",
+          [round(_pot._PROB_CURVE["四暗刻"][i][1], 4)
+           for i in (1, 2)],
+          [round(739 / 110258 * 100 * 0.26, 4),
+           round(211 / 685 * 100 * 0.26, 4)])
+
+    #: 默认（`yaku_pph=0`）必须**逐项原样返回 raw**，否则这个开关等于改了基线。
+    _off = PotentialConfig(yaku_pph=0.0)
+    check("`yaku_pph=0` 时 `_score` 原样返回 raw",
+          [_pot._score(k, 1.234, _off) for k in _pot.YAKU_KEYS],
+          [1.234] * len(_pot.YAKU_KEYS))
+    #: 开着时：有曲线的 16 项走公式，其余 8 项仍然原样返回。
+    _on = PotentialConfig(yaku_pph=38.521)
+    check("`yaku_pph>0` 时没有曲线的项仍然原样",
+          [_pot._score(k, 1.234, _on) for k in _pot.YAKU_KEYS
+           if k not in _pot._PROB_HAN],
+          [1.234] * (len(_pot.YAKU_KEYS) - len(_pot._PROB_HAN)))
+    check("`yaku_pph>0` 时 16 项都不再返回 raw",
+          [k for k in _pot._PROB_HAN
+           if _pot._score(k, 1.234, _on) == 1.234], [])
+    #: pph 是乘性的：同一 raw 下，`pph` 翻倍分就翻倍。
+    _twice = PotentialConfig(yaku_pph=38.521 * 2)
+    check("`pph` 翻倍 → 分值翻倍",
+          [k for k in _pot._PROB_HAN
+           if abs(_pot._score(k, 1.234, _twice)
+                  - 2 * _pot._score(k, 1.234, _on)) > 1e-9], [])
+
+    #: ── 四暗刻端到端：3 暗刻手牌上，开关前后必须差得很远 ──
+    #:
+    #: 手牌 `2m2m2m 5p5p5p 8s8s8s 1m 4p 7s E`：dark = 3、pairs = 0，
+    #: 四暗刻 progress = 3/4（`suuankou_groups_min = 0` 时**不 apply `_drop`**，
+    #: 所以 raw 是 12 × 0.75 = 9，和 npz 里那个 x 坐标一致）。
+    #:
+    #: 这条守的是「旧行为逐字不变」：`yaku_pph` 转默认之后，四暗刻从固定 9 分
+    #: 变成 0.87 分（3 暗刻时四暗刻只是远景，不该压过已经值 4.01 的三暗刻）。
+    _H3 = "2m 2m 2m 5p 5p 5p 8s 8s 8s 1m 4p 7s E"
+    _h_off = parts(_H3, yaku_grad=True)
+    _h_on = parts(_H3, yaku_grad=True, yaku_pph=38.372)
+    check("3 暗刻手牌：`yaku_pph=0` 时四暗刻还是 9（旧行为逐字不变）",
+          round(_h_off["四暗刻"], 6), 9.0)
+    check("3 暗刻手牌：开着时四暗刻 = 13 × 0.1743% × 38.372",
+          round(_h_on["四暗刻"], 4), round(13 * 0.1743 / 100 * 38.372, 4))
+    #: 方向断言：3 暗刻手上，三暗刻已经值 4 分左右，四暗刻不能反超——
+    #: 反超就是「给幻想记资产」，而那正是 2x2 实验里 `suuankou_groups_min >= 3`
+    #: 亏掉 5.4 奖励的原因。
+    check("3 暗刻手牌：四暗刻不再压过三暗刻",
+          _h_on["四暗刻"] < _h_on["三暗刻"], True)
+
+    print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
+    return 1 if fail else 0
+
+def test_all():
+    """pytest 入口。整份文件是一条测试——失败时上面那串 FAIL 会一起打出来。"""
+    assert main() == 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
