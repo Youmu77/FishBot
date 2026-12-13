@@ -89,7 +89,10 @@ def test_state_tracks_red():
 
 def test_score_splits():
     print("\n【打分：普通宝和赤五分两条线】")
-    w = Weights()
+    #: **`shanten` / `shanten_std` 显式清零**：这一节只测宝牌和赤五两项，而
+    #: 2026-12-13 起 `Weights()` 默认带 `shanten=2.0`，会把 `opt()` 的
+    #: `shanten=1` 扣成 −2.0，和被测项混在同一份基准分里。
+    w = Weights(shanten=0.0, shanten_std=0.0)
     #: `opt()` 的 eff=10，而且 kind_n 默认 −1（不查那张表），所以基准分就是 10 张进张
     base = w.eff * 10
     check("普通五（不是宝）", score_option(opt(), w), base)
@@ -100,7 +103,7 @@ def test_score_splits():
     check("杠后双宝（n_dora=2）", score_option(opt(n_dora=2), w), base + 2 * w.dora)
 
     # 分开调：赤五更该留，就把它压得更狠
-    w2 = Weights(dora=-1.0, red=-5.0)
+    w2 = Weights(dora=-1.0, red=-5.0, shanten=0.0, shanten_std=0.0)
     b2 = w2.eff * 10
     check("普通宝权重轻 → 只扣 1", score_option(opt(n_dora=1), w2), b2 - 1.0)
     check("赤五权重重 → 扣 5", score_option(opt(is_red=True), w2), b2 - 5.0)

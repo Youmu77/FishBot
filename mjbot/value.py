@@ -199,6 +199,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 from . import riichi, winrate
 from .shape import shanten, winning_tiles
@@ -401,6 +402,41 @@ def _left(state, c13, waits) -> dict[int, float]:
     return riichi.remaining_tiles(state, c13, waits)
 
 
+def _meld_key(melds):
+    """副露结构压成可 hash 的 key。两种写法都要能吃（`_split_fuuro` 同口径）：
+    `{"tiles": [...], "open": bool}` 或裸牌组。"""
+    out = []
+    for g in melds:
+        if isinstance(g, dict):
+            out.append((tuple(g["tiles"]), bool(g.get("open", True))))
+        else:
+            out.append((tuple(g), True))
+    return tuple(out)
+
+
+def _meld_from_key(meld_key):
+    return [{"tiles": list(t), "open": op} for t, op in meld_key]
+
+
+@lru_cache(maxsize=1 << 16)
+def _score_cached(c_key, meld_key, win, is_tsumo, is_riichi, seat_wind,
+                  round_wind, is_oya, dora, ura):
+    """`score_hand` 的缓存层（2026-12-13）。
+
+    **只缓存四个标量**（han / fu / points / yakuman）——`_points` 只用这四个，
+    役名列表不用缓存，否则 key 里还要塞 `flags`，得不偿失。
+
+    `_points` 一场要问十万次以上，同一手牌在不同搜索支路里反复出现，而
+    `score_hand` 单次约 60 μs（枚举拆法 + 判役 + 算符）。`_split_fuuro` 只读
+    `tiles` / `open`，所以重建副露 dict 和原对象等价。
+    """
+    r = score_hand(list(c_key), _meld_from_key(meld_key), win,
+                   is_tsumo=is_tsumo, is_riichi=is_riichi,
+                   seat_wind=seat_wind, round_wind=round_wind,
+                   is_oya=is_oya, dora=dora, ura=ura)
+    return (r["han"], r["fu"], r["points"], r["yakuman"])
+
+
 def _points(state, c13, t: int, cfg: ValueConfig | None = None) -> float:
     """和 `t` 时**期望拿到的点数**。番数可以是小数（`riichi._points_at` 插值）。
 
@@ -419,23 +455,16 @@ def _points(state, c13, t: int, cfg: ValueConfig | None = None) -> float:
     on = bool(state.riichi[me])
     rc = riichi.current()
 
-    r = score_hand(
-        list(c13),
-        state.melds[me],
-        t,
-        is_tsumo=False,
-        is_riichi=on,
-        seat_wind=state.seat_wind(me),
-        round_wind=state.round_wind(),
-        is_oya=(me == state.oya),
-        dora=_dora_count(state, me, c13, t),
-    )
-    if r["yakuman"]:
+    r_han, r_fu, r_pts, r_yak = _score_cached(
+        tuple(c13), _meld_key(state.melds[me]), t, False, on,
+        state.seat_wind(me), state.round_wind(), me == state.oya,
+        _dora_count(state, me, c13, t), 0)
+    if r_yak:
         #: 役满不插值：它不走番数表，`_points_at` 插的是普通番。
-        return float(r["points"])
+        return float(r_pts)
 
-    han = float(r["han"])
-    fu = r["fu"] if r["fu"] else 30
+    han = float(r_han)
+    fu = r_fu if r_fu else 30
     if on:
         han += rc.extra_han
     elif closed and cfg.assume_riichi and han <= 0:

@@ -182,10 +182,14 @@ def main() -> int:
         return SimpleNamespace(**base)
 
 
+    #: `shanten` / `shanten_std` 清零：`opt()` 带 `shanten=1`，而 2026-12-13 起
+    #: `Weights()` 默认 `shanten=2.0`，会把基准分扣成 −2.0，和被测的和率项混在一起。
     w0 = Weights(eff=0.0, winrate=0.0, kind=(0.0,) * 16, kind_n=(0.0,) * 10,
-                 struct=0.0, yaku=0.0, safety=0.0, tsumogiri=0.0, dora=0.0, red=0.0)
+                 struct=0.0, yaku=0.0, safety=0.0, tsumogiri=0.0, dora=0.0, red=0.0,
+                 shanten=0.0, shanten_std=0.0)
     w8 = Weights(eff=0.0, winrate=8.0, kind=(0.0,) * 16, kind_n=(0.0,) * 10,
-                 struct=0.0, yaku=0.0, safety=0.0, tsumogiri=0.0, dora=0.0, red=0.0)
+                 struct=0.0, yaku=0.0, safety=0.0, tsumogiri=0.0, dora=0.0, red=0.0,
+                 shanten=0.0, shanten_std=0.0)
     close("winrate 项 = 权重 × 和率", score_option(opt(), w8), 2.4)
     close("权重 0 → 不加", score_option(opt(), w0), 0.0)
     close("和率高的分更高",

@@ -406,23 +406,20 @@ def test_banned_kuikae():
     check("  而且把 1 向听的候选都给全了", len(banned), 12)
 
 
-def test_std_layer():
-    """P 层：候选池在合并向听之上，再按**面子手**向听筛一次。
+def test_pool_k():
+    """候选池只按 `pool_k` 取半径，向听进打分（2026-12-13）。
 
-    `shape.shanten()` 是 `min(标准型, 七对子, 国士)`，而 `struct.structure_score()`
-    只分解面子手。两条路线并存时，向听低的那条不一定是面子手，形态分就会拿
-    「面子手 2 向听的搭子分」去和「面子手 1 向听的」比——`_dfs` 给面子 0 分、
-    只给搭子计分，向听高的手牌搭子位更多，分反而更高。
-
-    用例是一场线上真打的牌（`evs[449]`，东三局 8 巡）：`1m 22m 33m 4m 55m
-    11p 4p 6p 99p` + 摸 3m。打 1m 合并 1 向听（靠七对子撑），面子手 2 向听；
-    打 6p 两边都是 1。P 层把打 1m 移出候选池。
-
-    打 4m 同理被移出（合并 1 / 面子手 2）。
+    旧的 `std_layer` 硬筛已经取消：`1m` / `4m` 那种「合并 1 向听、面子手
+    2 向听」的候选**不再被移出池子**，只是被 `Weights.shanten_std` 罚分。
+    `shape.shanten()` 是 `min(标准型, 七对子, 国士)`，而 `structure_score()`
+    只分解面子手，两条路线并存时形态分和向听会打架——那正是 `shanten_std`
+    存在的理由。用例是线上真打过的牌（`evs[449]`，东三局 8 巡）。
     """
-    print("\n【P 层：候选池按面子手向听再筛】")
+    print("\n【候选池：按半径取，向听进打分】")
+    from mjbot.rule import Weights as W
     from mjbot.rule import configure as rule_configure
     from mjbot.rule import current as rule_current
+    from mjbot.rule import score_option
 
     s = fresh(["1m", "2m", "2m", "3m", "4m", "5m", "5m",
                "1p", "1p", "4p", "6p", "9p", "9p"])
@@ -430,40 +427,45 @@ def test_std_layer():
 
     old = rule_current()
     try:
-        rule_configure(std_layer=False)
-        off = {o.tile for o in discard_options(s)}
-        check("关着：1m 在候选里", to_id("1m") in off, True)
-        check("  4m 也在", to_id("4m") in off, True)
-        check("  第一层留 8 个", len(off), 8)
-        check("  全是合并 1 向听",
-              {o.shanten for o in discard_options(s)}, {1})
+        rule_configure(pool_k=0)
+        off = discard_options(s)
+        check("pool_k=0：只留合并 1 向听", {o.shanten for o in off}, {1})
+        one = next(o for o in off if o.tile == to_id("1m"))
+        six = next(o for o in off if o.tile == to_id("6p"))
+        #: 这两条就是旧 `std_layer` 的判据：1m 靠七对子撑到合并 1 向听，
+        #: 面子手其实是 2。现在它**留在池里**，改由打分压制。
+        check("  1m 留在池里，面子手 2 向听", one.shanten_std, 2)
+        check("  6p 面子手 1 向听", six.shanten_std, 1)
 
-        rule_configure(std_layer=True)
-        opts = discard_options(s)
-        on = {o.tile for o in opts}
-        check("开着：1m 被移出", to_id("1m") in on, False)
-        check("  4m 被移出", to_id("4m") in on, False)
-        check("  剩面子手 1 向听那 6 张", on,
-              {to_id(x) for x in ("2m", "5m", "1p", "4p", "6p", "9p")})
-        #: P 只筛候选，**不改任何特征口径**——`shanten` 字段仍是合并向听。
-        check("  shanten 字段仍是合并向听", {o.shanten for o in opts}, {1})
+        #: 只留向听项：1m（面子手 2）必须低于 6p（面子手 1）。
+        only = W(eff=0.0, struct=0.0, menzu=0.0, yaku=0.0, safety=0.0,
+                 shanten=0.0, shanten_std=1.0, tsumogiri=0.0, dora=0.0,
+                 red=0.0, kind=(0.0,) * 16, kind_n=(0.0,) * 10)
+        check("  面子手向听进打分：1m < 6p",
+              score_option(one, only) < score_option(six, only), True)
+
+        rule_configure(pool_k=2)
+        big = discard_options(s)
+        check("pool_k=2：池子不缩小", len(big) >= len(off), True)
+        check("  向听差距在半径内",
+              max(o.shanten for o in big) - min(o.shanten for o in big) <= 2, True)
     finally:
         rule_configure(cfg=old)
 
 
-def test_std_layer_keeps_pool():
-    """P 层不许把候选筛空。
+def test_pool_never_empty():
+    """候选池不许被筛空——`pool_k` 三档都验一遍。
 
-    两个 `min` 各自至少命中一个候选，所以 `pool` 恒非空。这条看着像废话，
-    但第一层和第二层要是写串了（比如第二层拿全局 `min` 去比），听牌局就会
-    一个候选都不剩，执行器直接崩。
+    `pool = [s <= best + pool_k]` 恒含 `best` 自己，所以非空。这条看着像废话，
+    但半径要是写成 `s < best + k`、或者拿全局 min 去比，听牌局就会一个候选都
+    不剩，执行器直接崩。
     """
-    print("\n【P 层：候选池不许被筛空】")
+    print("\n【候选池：不许被筛空】")
     from mjbot.rule import configure as rule_configure
     from mjbot.rule import current as rule_current
 
     hands = [
-        # 副露之后（need < 4）：两条口径恒等，P 自动不生效
+        # 副露之后（need < 4）：两条向听口径恒等
         ("13 张听牌", ["1m", "2m", "3m", "4m", "5m", "6m",
                    "7p", "8p", "9p", "2s", "3s", "4s", "5s"], "1p"),
         # 六对子：七对子听牌，面子手差得远
@@ -472,15 +474,16 @@ def test_std_layer_keeps_pool():
     ]
     old = rule_current()
     try:
-        rule_configure(std_layer=True)
-        for label, tehai, draw in hands:
-            s = fresh(tehai)
-            s.apply({"type": "tsumo", "actor": 0, "pai": draw})
-            got = discard_options(s)
-            check(f"{label}：候选不为空", bool(got), True)
-            check(f"{label}：没有异常向听",
-                  {o.shanten for o in got},
-                  {min(o.shanten for o in got)})
+        for k in (0, 2, 99):
+            rule_configure(pool_k=k)
+            for label, tehai, draw in hands:
+                s = fresh(tehai)
+                s.apply({"type": "tsumo", "actor": 0, "pai": draw})
+                got = discard_options(s)
+                check(f"pool_k={k} {label}：候选不为空", bool(got), True)
+                check(f"pool_k={k} {label}：向听都在半径内",
+                      max(o.shanten for o in got)
+                      - min(o.shanten for o in got) <= k, True)
     finally:
         rule_configure(cfg=old)
 
@@ -506,9 +509,17 @@ def test_two_paths_agree(path=None):
     from mjbot.act import _pick_discard
     #: 这条验的是「底层和特征层算同一件事」。特征层多知道一维危险度，
     #: 所以要比较就得把那一维关掉——不然测的是它们**该不该**不同。
-    from mjbot.rule import Weights, choose_dahai
+    from dataclasses import replace
 
-    NO_DANGER = Weights(safety=0.0)
+    from mjbot.rule import choose_dahai
+    from mjbot.rule import current as _rcur
+
+    #: **必须在 `current()` 上 `replace`，不能独立 `Weights(...)`**（2026-12-13）。
+    #: 特征层的候选池读的是 `_rule_current()` 的 `pool_k` / `shanten_std`
+    #: （`feat._discard_options` 不知道执行器拿的是哪份 weights），兜底路读的
+    #: 是传进去的这份。只要两份在 `pool_k` 上不同，候选池就不同，测出来的
+    #: 分叉是**输入不同**，不是打分逻辑漂移。
+    NO_DANGER = replace(_rcur(), safety=0.0)
 
     #: **scope 也要关。** 特征层那条路会 `evaluate` 出 `Scope`，兜底路径没有——
     #: 闸门一收紧两条路就分叉。这条验的是「同一份打分逻辑」，不是「两条路的
@@ -538,6 +549,74 @@ def test_two_paths_agree(path=None):
     check(f"{n} 个决策点全部一致", same, n)
     check("确实有样本", n > 50, True)
     print(f"  另跳过 {skip} 手（有赤五或双宝，兜底路径看不见）")
+
+
+def test_compat_equals_hard_filter(path=None):
+    """`pool_k=0` + 大向听权重 必须逐点复现旧的两级硬筛。
+
+    2026-12-13 把向听从「字典序硬筛」改成「线性罚分」，靠的是「权重够大时
+    等价于字典序」这个前提：
+
+        旧：cands = [s == best]，再 [ss == best_ss]
+        新：池 = 全部（pool_k=0 保证 s == best），score -= 1000*s + 100*ss
+
+    只要这个前提成立，`pool_k=0, shanten=1000, shanten_std=100` 就是旧行为的
+    精确对照——以后所有「这个改动让 X 变了多少」的实验都拿它当基线。
+    前提不成立则那些基线全是假的，所以这里逐点卡住。
+
+    权重怎么定的：其他项在**同一决策点内**的候选间极差总和实测约 4.2 分
+    （`参数语义.md` 的九项分量表），100 远大于它，所以 `ss` 差 1 分的罚
+    一定压过其余所有项；`shanten` 同理。
+    """
+    print("\n【pool_k=0 + 大权重 ≡ 旧硬筛】")
+    if path is None:
+        from mjbot.paths import mjai_corpus
+        got = mjai_corpus(1)
+        path = got[0] if got else None
+    if not path or not os.path.exists(path):
+        print("  跳过（没有语料）")
+        return
+    from dataclasses import replace
+
+    from mjbot.rule import configure, current, score_option
+
+    W_OLD = replace(current(), shanten=0.0, shanten_std=0.0)
+    W_NEW = replace(current(), shanten=1000.0, shanten_std=100.0)
+    old_cfg = current()
+    configure(pool_k=0)
+    try:
+        events = [json.loads(line) for line in open(path, encoding="utf-8")
+                  if line.strip()]
+        s = GameState()
+        s.me = 0
+        n = same = 0
+        bad = []
+        for e in events:
+            if e.get("type") == "start_game" and "id" in e:
+                s.me = int(e["id"])
+            s.apply(e)
+            if e.get("type") != "tsumo" or e.get("actor") != s.me:
+                continue
+            opts = discard_options(s)
+            if not opts:
+                continue
+            n += 1
+            best = min(o.shanten for o in opts)
+            pool = [o for o in opts if o.shanten == best]
+            best_ss = min(o.shanten_std for o in pool)
+            pool = [o for o in pool if o.shanten_std == best_ss]
+            old = min(pool, key=lambda o: (-score_option(o, W_OLD), o.tile))
+            new = min(opts, key=lambda o: (-score_option(o, W_NEW), o.tile))
+            if old.tile == new.tile:
+                same += 1
+            else:
+                bad.append((n, old.tile, new.tile))
+        check(f"{n} 个决策点逐点相同", same, n)
+        if bad:
+            print(f"  分叉前 5 个：{bad[:5]}")
+        check("确实有样本", n > 50, True)
+    finally:
+        configure(cfg=old_cfg)
 
 
 # ── 六、整份牌谱跑一遍 ──────────────────────────────────────────
@@ -577,21 +656,33 @@ def test_on_corpus(path=None):
 
 
 if __name__ == "__main__":
-    test_tenpai()
-    test_keep_safe()
-    test_fourteen_not_used()
-    test_genbutsu_and_suji()
-    test_river_separate()
-    test_ankan_keeps_closed()
-    test_pon_breaks_closed()
-    test_wall_left()
-    test_suji_groups()
-    test_dora_and_table()
-    test_drop_pass_in()
-    test_banned_kuikae()
-    test_std_layer()
-    test_std_layer_keeps_pool()
-    test_two_paths_agree()
-    test_on_corpus()
+    #: **整份测试按 `pool_k=0` 跑**（2026-12-13）。默认 `Weights()` 的半径是 2，
+    #: 池子里会多出向听更差的候选，`test_banned_kuikae` 那类「候选恰好 N 个」
+    #: 的断言就失去意义了。新半径的行为由 `test_pool_k` /
+    #: `test_pool_never_empty` 单独覆盖，它们自己在 `finally` 里恢复成这里的值。
+    from mjbot.rule import configure as _rc
+    from mjbot.rule import current as _rcur
+    _old = _rcur()
+    _rc(pool_k=0)
+    try:
+        test_tenpai()
+        test_keep_safe()
+        test_fourteen_not_used()
+        test_genbutsu_and_suji()
+        test_river_separate()
+        test_ankan_keeps_closed()
+        test_pon_breaks_closed()
+        test_wall_left()
+        test_suji_groups()
+        test_dora_and_table()
+        test_drop_pass_in()
+        test_banned_kuikae()
+        test_pool_k()
+        test_pool_never_empty()
+        test_two_paths_agree()
+        test_compat_equals_hard_filter()
+        test_on_corpus()
+    finally:
+        _rc(cfg=_old)
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     sys.exit(0 if fail == 0 else 1)

@@ -350,8 +350,13 @@ def _discard_options(state, counts: list[int], seen: list[int],
     #: 的 id 里长得一样）。两个都传，各取所需。
     _my_meld_struct = list(state.melds[state.me or 0])
 
-    #: P 层开关在 `Weights.std_layer`（要扫参 / 2v2 座位级，不能是模块级常量）。
-    _std = _rule_current().std_layer
+    #: **2026-12-13：候选池不再按向听硬筛。** 只按 `Weights.pool_k` 取半径，
+    #: 两个向听（合并 / 面子手）都进 `score_option` 罚分。原来这里先
+    #: `pool = [s == best]`、再按 `best_ss` 筛一道，于是「为染手 / 全带主动
+    #: 退一向听」在结构上不存在——`Weights.yaku` 再大也只能在同向听里比。
+    #: `shanten_std` 为 0 时不算面子手向听（省一次 DFS，填 −1 表示没填）。
+    _w = _rule_current()
+    pool_k = _w.pool_k
     scored = []
     for tile in sorted(set(state.hand)):
         if tile in banned:                      # 食替：连「打完不升向听」都别算
@@ -359,21 +364,14 @@ def _discard_options(state, counts: list[int], seen: list[int],
         counts[tile] -= 1
         s = shanten(counts, need)
         #: 面子手向听，**和合并向听同一份 counts**（都是打完之后的 13 张）。
-        #: 关着时直接抄 `s`，一遍 DFS 都不多花。
-        _ss = standard_shanten(counts, need) if _std else s
+        _ss = standard_shanten(counts, need) if _w.shanten_std else -1
         counts[tile] += 1
         scored.append((s, _ss, tile))
     if not scored:
         return ()
 
     best = min(s for s, _, _ in scored)
-    pool = [(s, _ss, t) for s, _ss, t in scored if s == best]
-    if _std:
-        #: P 的第二层。**只筛候选，不改任何特征口径**——后面的 eff / struct /
-        #: yaku / safety 照样按「打完之后的 13 张」算，`DiscardOption.shanten`
-        #: 也照样是合并向听。两层都非空：`best` 和 `best_ss` 各自至少命中一个。
-        best_ss = min(_ss for _, _ss, _ in pool)
-        pool = [x for x in pool if x[1] == best_ss]
+    pool = [(s, _ss, t) for s, _ss, t in scored if s <= best + pool_k]
     #: 「安全牌」掩码一次算好（只依赖对手视角和规则，不依赖手牌），候选里
     #: 只做一次 34 格的点积。`keep` 为空时不建——那是最常见的路径。
     _mask = (_keep_mask(opps, keep.safety_keep)
@@ -443,6 +441,8 @@ def _discard_options(state, counts: list[int], seen: list[int],
         common = dict(
             tile=tile,
             shanten=s,
+            #: 面子手向听，`Weights.shanten_std > 0` 时进 `score_option`；−1 = 没填。
+            shanten_std=_ss,
             effective=eff,
             value=val,
             win_p=wp,

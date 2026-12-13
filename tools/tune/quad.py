@@ -282,7 +282,9 @@ def main() -> int:
             raise SystemExit(f"座位覆盖不均（应为每格 {want} 次）：{wrong}")
         print(f"覆盖自检通过：{len(cover)} 个（配置, 座位）格，每格 {want} 次")
 
-    workers = min(16, os.cpu_count() or 1)
+    #: `MJ_WORKERS` 可覆盖——16 个 worker 在 265K 上会顶到 104 °C 触发过热降频，
+    #: 长跑（>30 分钟）建议设 12。不设时行为不变。
+    workers = int(os.environ.get("MJ_WORKERS") or min(16, os.cpu_count() or 1))
     rows = []
     #: **每个完成的种子落一行日志**（2026-12-09 18:02 补）。上一次 2000 半庄跑到一半
     #: 卡死，因为 `ex.map` 只在结束时给汇总、中途什么都不留，kill 完就查不出卡在哪个

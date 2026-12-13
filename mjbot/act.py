@@ -2266,12 +2266,15 @@ def _meld_prepare(state, tile: int, counts) -> "_MeldTry | None":
     # `d_speed` 是向听单位、`d_points` 要除 `POINTS_PER_UNIT`、`d_safety` 是
     # 危险度积分，三套量纲根本不是一回事。
     plan = planner.from_state(state)
-    #: 鸣牌的速度权重走**单侧收缩**（`one_sided`）：人类中局是倒 U——落后少鸣、
+    #: 鸣牌的速度权重默认走**单侧收缩**（`one_sided`）：人类中局是倒 U——落后少鸣、
     #: 领先也略少鸣（`开发记录.md` 9.72）。`_weights` 给的是直线（领先 `speed>1`
-    #: = 多鸣），所以这里只把 `w>1` 那一侧翻成收缩、落后侧原样保留。
+    #: = 多鸣），所以单侧模式下只把 `w>1` 那一侧翻成收缩、落后侧原样保留。
+    #: 关掉它（`PlanConfig.gain_meld_one_sided=False`）就是普通线性增益，两侧都按
+    #: `1 + g(w−1)`——2026-12-13 提出来的扫参开关，默认 True 行为不变。
     #: `points` / `safety` **不跟** `gain_meld`：人类没测过鸣牌那两维的场况敏感度，
     #: 只动有证据的那一维。
-    _s = planner._gain(plan.speed, plan.gain_meld, one_sided=True)
+    _s = planner._gain(plan.speed, plan.gain_meld,
+                       one_sided=plan.gain_meld_one_sided)
     if use_v and (_s != 1.0 or plan.points != 1.0 or plan.safety != 1.0):
         mcfg = replace(mcfg, situation_gain=mcfg.situation_gain * _s,
                        points_weight=mcfg.points_weight * plan.points,

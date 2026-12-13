@@ -137,6 +137,11 @@ class Plan:
     gain_kan: float = 1.0
     gain_dahai: float = 1.0
 
+    #: 鸣牌那一路的 `one_sided` 开关，见 `PlanConfig.gain_meld_one_sided`。
+    #: **默认 True**——`OPEN_PLAN` 的恒等靠的是 `gain_meld = 1.0`（`_gain` 第一支
+    #: 直接返回 `w`，这一位读不到），所以哨兵取 True 还是 False 都不动 `off` 基线。
+    gain_meld_one_sided: bool = True
+
     #: `tier_bias` 的灵敏度，**0 = 恒等**（默认）。见 `planner.tier_bias`。
     tier_strength: float = 0.0
 
@@ -323,6 +328,17 @@ class PlanConfig:
     gain_meld: float = 0.18
     gain_kan: float = 3.2
     gain_dahai: float = 1.4
+
+    #: 鸣牌那一路要不要走 `one_sided`（`_gain` 的第二个分支）。
+    #:
+    #: **True = 倒 U**（9.72 人类形状）：只把 `w > 1` 那一侧翻成收缩
+    #: `1 − g(w−1)`，`w <= 1`（落后，`speed_at[1] = 0.8`）原样返回、`g` 完全不参与。
+    #: **False = 普通线性**：两侧都按 `1 + g(w−1)`，领先侧 `speed_at[0] = 1.4`
+    #: 于是真的变成「多鸣」，不再被翻。
+    #:
+    #: 2026-12-13 从 `act.py:2274` 的硬编码 `one_sided=True` 提出来，为了能扫
+    #: 「`gain_meld` 是否反转 × `one_sided` 是否关闭」的 2×2。默认 True，行为不变。
+    gain_meld_one_sided: bool = True
 
     #: `tier_bias` 的灵敏度：`aggr` 偏离 1 时，把立直门槛按**暗听打点**分档倾斜。
     #: `0`（默认）= 恒等，`off` / `all` 基线和接进来之前逐位相同。
@@ -871,6 +887,7 @@ def plan(table, cfg: PlanConfig | None = None) -> Plan:
         safety=safety,
         gain_riichi=cfg.gain_riichi,
         gain_meld=cfg.gain_meld,
+        gain_meld_one_sided=cfg.gain_meld_one_sided,
         gain_kan=cfg.gain_kan,
         gain_dahai=cfg.gain_dahai,
         tier_strength=cfg.tier_strength,

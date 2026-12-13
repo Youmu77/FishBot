@@ -258,9 +258,12 @@ class GameState:
             # 对账：上一局我自己算出来的数，和 host 这一局给的对不上，就记下来。
             # 这是工程文档 5.7 那条——最便宜的自检，不装白不装。
             if self.prev_end_scores is not None and given != self.prev_end_scores:
+                # `given` 存进去时必须是拷贝：下面 `self.scores = given` 之后，
+                # 立直扣分是**原地**改这个列表，不拷贝的话这条证据会被自己的动作
+                # 改写——日志里就会出现「两边点数一模一样却报不一致」。
                 self.audit_errors.append(
                     (f"{self.bakaze}{self.kyoku}局",
-                     list(self.prev_end_scores), given))
+                     list(self.prev_end_scores), list(given)))
             self.scores = given
         self.dora_markers = [to_id(ev["dora_marker"])]
 

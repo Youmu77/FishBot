@@ -82,11 +82,12 @@ def feats(o, n_menzu: int = 0) -> list[float]:
     return v
 
 
-def scan_file(path: Path, std_layer: bool = True, menzu: bool = True) -> dict:
+def scan_file(path: Path, pool_k: int = 0, menzu: bool = True) -> dict:
     out = {"files": 1, "sets": [], "skip_card": 0, "skip_bad": 0, "fatal": []}
-    #: 候选池按 `Weights.std_layer` 切：`True` = P 层（9.182 的新池），
-    #: `False` = 9.181 之前的旧池（同语料对照）。
-    rule.configure(std_layer=std_layer)
+    #: 候选池按 `Weights.pool_k` 切。**2026-12-13 之前是 `std_layer` 那个 bool**：
+    #: 向听从「硬筛」改成「打分项」之后，池子只剩「半径」这一个旋钮。
+    #: `0` = 只留合并向听最优（和旧 P 层池相等），`2` = 当前默认。
+    rule.configure(pool_k=pool_k)
     try:
         events, _w = parse(path.read_bytes())
     except Exception as exc:                              # noqa: BLE001
@@ -176,7 +177,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--sample", type=int, default=1, help="每 N 个选择集留 1 个")
     ap.add_argument("--iters", type=int, default=300)
-    ap.add_argument("--std-layer", type=int, default=1, help="1=新候选池（P 层开），0=旧池")
+    ap.add_argument("--pool-k", type=int, default=0,
+                    help="候选池半径（0=只留向听最优，2=当前默认）")
     ap.add_argument("--menzu", type=int, default=1, help="1=加成型面子数列，0=不加（历史口径）")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
@@ -186,11 +188,11 @@ def main() -> None:
     if args.n and args.n < len(allf):
         step = len(allf) / args.n
         files = [allf[int(i * step)] for i in range(args.n)]
-    print(f"{len(files):,} 份（总 {len(allf):,}），候选池={'新（P 层开）' if args.std_layer else '旧（P 层关）'}，menzu={'有' if args.menzu else '无'}，{args.workers} 进程……")
+    print(f"{len(files):,} 份（总 {len(allf):,}），候选池半径={args.pool_k}，menzu={'有' if args.menzu else '无'}，{args.workers} 进程……")
 
     t0 = time.time()
     sets, skip_card, skip_bad, fatal = [], 0, 0, 0
-    scan = functools.partial(scan_file, std_layer=bool(args.std_layer),
+    scan = functools.partial(scan_file, pool_k=int(args.pool_k),
                              menzu=bool(args.menzu))
     with cf.ProcessPoolExecutor(max_workers=args.workers) as ex:
         for i, r in enumerate(ex.map(scan, files, chunksize=4), 1):

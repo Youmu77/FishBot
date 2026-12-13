@@ -90,8 +90,13 @@ class Seat:
         self.last_tsumo: int | None = None
 
 
-def analyze(log, mine: set[int]) -> dict:
-    """从一局的 mjai_log 里，只统计 `mine` 这几个座位。"""
+def analyze(log, mine: set[int], *, split_open: bool = False) -> dict:
+    """从一局的 mjai_log 里，只统计 `mine` 这几个座位。
+
+    `split_open=True` 时役名带 `(门清)` / `(副露)` 后缀。副露要减番的那几个役
+    （混一色、清一色、一气通贯、三色同顺…）靠这个把两种成和分开——`score_yaku`
+    只给役名和番数，同一役名在门清/副露下的番数不同。
+    """
     seats = [Seat() for _ in range(4)]
     oya = 0
     bakaze = 27
@@ -213,6 +218,7 @@ def analyze(log, mine: set[int]) -> dict:
             cnt = list(seat.hand)
             if is_tsumo:
                 cnt[win] -= 1
+            menzen = not any(m["open"] for m in seat.melds)
             yaku: list = []
             if not any(x < 0 for x in cnt):
                 try:
@@ -235,7 +241,9 @@ def analyze(log, mine: set[int]) -> dict:
             if riichi_now[a]:
                 rec["riichi_win"] += 1
             for name, _f in yaku:
-                rec["yaku"][name] += 1
+                key = (f"{name}({'门清' if menzen else '副露'})"
+                       if split_open else name)
+                rec["yaku"][key] += 1
             last_dahai = None
             continue
 

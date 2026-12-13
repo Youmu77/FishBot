@@ -110,21 +110,37 @@ def is_win(c: list[int], need: int = 4) -> bool:
     return _standard_win(c, need)
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 18)
 def _winning_cached(key: tuple[int, ...], need: int) -> tuple[int, ...]:
     """`winning_tiles` 的记忆化本体。**决策层要反复问同一批手牌**，不缓存跑不动
     ——一次 34 种牌各判一遍和牌形，单次 1~3 ms，`value` 那一层一个决策点要问
     几十次。听牌形的重复率很高（同一手牌在「摸到 A」和「摸到 B」的两条支路里
     都会出现），命中率不会差。
+
+    **2026-12-13：国士/七对子提到整手牌层面预判。** 这两条路都要求「加一张就
+    成」，所以 13 张牌面上的必要条件可以一次算好，不必对每张候选各跑一遍
+    34 次循环：
+
+        国士   —— 手里不能有任何非么九牌（加一张不会把数牌变没）
+        七对子 —— 至少 7 种牌（加一张最多让一种从 1 变 2，种类数不会增）
+
+    `is_win` 不动，它还有别的调用方，语义要保持原样。
     """
     c = list(key)
+    can_kokushi = need == 4 and not any(
+        c[i] for i in range(34) if i not in YAOCHU)
+    can_chiitoi = need == 4 and sum(1 for v in c if v) >= 7
     out = []
     for i in range(34):
         if c[i] >= 4:
             # 四张都在自己手上，第五张不存在
             continue
         c[i] += 1
-        if is_win(c, need):
+        if can_kokushi and _kokushi_win(c):
+            out.append(i)
+        elif can_chiitoi and _chiitoi_win(c):
+            out.append(i)
+        elif _standard_win(c, need):
             out.append(i)
         c[i] -= 1
     return tuple(out)
@@ -264,9 +280,14 @@ def shanten(c: list[int], need: int = 4) -> int:
 
     有查表文件就走表（快两个数量级），没有就退回下面的递归实现。
     两套结果必须一致，`test_table.py` 拿十万手牌对拍。
+
+    **2026-12-13：查表路径加了 `_shanten_table_cached` 一层。** `_shanten_table`
+    每次都要跑 34 次求和 + 40 次乘法再查表（实测 3.8 μs），而深度搜索里同一副
+    13 张手牌会被不同支路反复问到。缓存层把 key 做成 `tuple(c)`，构造约 0.4 μs，
+    命中一次就省掉整张表的开销。
     """
     if _table_ready():
-        return _shanten_table(c, need)
+        return _shanten_table_cached(tuple(c), need, False)
     return _shanten_cached(tuple(c), need)
 
 
@@ -286,7 +307,7 @@ def standard_shanten(c: list[int], need: int = 4) -> int:
     满张（`3*need+2` 张）时判**标准型**和牌；七对子 / 国士和牌在这里不算和。
     """
     if _table_ready():
-        return _shanten_table(c, need, standard_only=True)
+        return _shanten_table_cached(tuple(c), need, True)
     return _shanten_cached(tuple(c), need, standard_only=True)
 
 
@@ -596,3 +617,16 @@ def _shanten_table(c: list[int], need: int = 4,
                         return best
 
     return best
+
+
+@lru_cache(maxsize=1 << 17)
+def _shanten_table_cached(key: tuple[int, ...], need: int,
+                          standard_only: bool) -> int:
+    """`_shanten_table` 的缓存层（2026-12-13）。
+
+    `_shanten_table` **只读**入参（`total` 求和、`c[i]` 取值、编码），
+    所以按 `(tuple(c), need, standard_only)` 缓存是安全等价。
+
+    `standard_only` 进 key：面子手和合并口径是两个不同的值，混用会算错。
+    """
+    return _shanten_table(list(key), need, standard_only)

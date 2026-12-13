@@ -173,7 +173,9 @@ def test_weight_validation():
 
 def test_scoring():
     print("\n【打分：查表，查不到就不加分】")
-    w = Weights()
+    #: `shanten` / `shanten_std` 清零：这一节只测牌种表，而 2026-12-13 起
+    #: `Weights()` 默认带 `shanten=2.0`，会把 `opt()` 的 `shanten=1` 扣成 −2.0。
+    w = Weights(shanten=0.0, shanten_std=0.0)
     check("客风比幺九更该扔", w.kind[11] > w.kind[1], True)
     check("幺九比中张更该扔", w.kind[1] > w.kind[5], True)
     check("中张是负的（宁可留）", w.kind[4] < 0, True)
@@ -196,9 +198,11 @@ def test_pure_eff():
     print("\n【is_pure_eff：表全 0 才算纯牌效】")
     #: `menzu=0.0` 显式写：它默认 1.8285，是 2026-12-12 才补进 `is_pure_eff`
     #: 的第三项（9.203 第 1 条）。少写它，「全零」其实不纯。
+    #: `shanten` / `shanten_std` / `pool_k` 同理（2026-12-13）——前两项默认
+    #: 2.0 / 0.3，漏写会让「全零」当场变不纯。
     zero = dict(eff=1.0, tsumogiri=0.0, dora=0.0, red=0.0, safety=0.0,
                 struct=0.0, yaku=0.0, menzu=0.0, kind=(0.0,) * N_KINDS,
-                kind_n=(0.0,) * N_GAPS)
+                kind_n=(0.0,) * N_GAPS, shanten=0.0, shanten_std=0.0, pool_k=0)
     check("全零 → 纯", Weights(**zero).is_pure_eff(), True)
     one = dict(zero)
     table = list(zero["kind"])

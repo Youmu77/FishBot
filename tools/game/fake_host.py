@@ -49,6 +49,9 @@ VALID_TYPES = PLAY_ACTIONS | {"none"}
 
 VERBOSE = "--verbose" in sys.argv
 
+#: `NAMES` 只有 34 种普通牌；赤五是独立牌名，协议里合法，校验和取牌都要认。
+ALL_NAMES = NAMES + ["5mr", "5pr", "5sr"]
+
 
 def take_from(hand: list[str], name: str) -> None:
     """从手牌里拿走一张。
@@ -134,7 +137,7 @@ class Host:
         if kind in PLAY_ACTIONS and act.get("actor") != self.seat:
             self.errors.append(f"第 {n} 批 actor={act.get('actor')}，不是我（{self.seat}）")
         if kind == "dahai":
-            if act.get("pai") not in NAMES:
+            if act.get("pai") not in ALL_NAMES:
                 self.errors.append(f"第 {n} 批 pai 非法：{act.get('pai')}")
             if not isinstance(act.get("tsumogiri"), bool):
                 self.errors.append(f"第 {n} 批 tsumogiri 不是布尔：{act.get('tsumogiri')!r}")
@@ -157,6 +160,9 @@ def play_one(seat: int, rng: random.Random, verbose: bool) -> dict:
     stats = {"kyoku": 0, "decisions": 0, "hora": 0, "riichi": 0, "meld": 0,
              "kan": 0}
     scores = [25000] * 4
+    #: 供托。bot 在 reach_accepted 里会自己从立直者扣 1000 进这里，
+    #: 假 host 也得扣同一笔——否则每有一个立直，两边的账就永远差 1000（不是 bot 错）。
+    kyotaku = 0
 
     host.send([{"type": "start_game", "names": ["H", "o", "s", "t"], "id": seat}])
 
@@ -185,7 +191,7 @@ def play_one(seat: int, rng: random.Random, verbose: bool) -> dict:
 
         pending: list[dict] = [{
             "type": "start_kyoku", "bakaze": "E", "kyoku": kyoku, "honba": 0,
-            "kyotaku": 0, "oya": oya, "dora_marker": wall.pop(),
+            "kyotaku": kyotaku, "oya": oya, "dora_marker": wall.pop(),
             "scores": list(scores), "tehais": tehais,
         }]
 
@@ -214,6 +220,10 @@ def play_one(seat: int, rng: random.Random, verbose: bool) -> dict:
                     # 把宣言牌存进状态——它很可能第二次去重算，然后打出一张
                     # 已经不听的牌，那是 chombo。
                     stats["riichi"] += 1
+                    # 立直棒：真引擎在 reach_accepted 从立直者扣 1000，假 host
+                    # 以前漏了这一步，于是「凡有立直的局」对账必差 1000。
+                    scores[actor] -= 1000
+                    kyotaku += 1
                     pending.append({"type": "reach", "actor": actor})
                     pending.append({"type": "reach_accepted", "actor": actor})
                     act = host.send(pending)
@@ -259,7 +269,7 @@ def play_one(seat: int, rng: random.Random, verbose: bool) -> dict:
                     ended = True
                     break
                 played = act["pai"]
-                if played not in [NAMES[i] for i in range(34)]:
+                if played not in ALL_NAMES:
                     ended = True
                     break
                 try:
@@ -339,9 +349,11 @@ def play_one(seat: int, rng: random.Random, verbose: bool) -> dict:
         loser = (winner + 1) % 4
         pts = rng.choice([1000, 2000, 3900, 8000, 12000])
         deltas = [0, 0, 0, 0]
-        deltas[winner] = pts
+        # 供托跟真规则一样归和牌者：立直时已经先扣了，这里把它加回给赢家。
+        deltas[winner] = pts + kyotaku * 1000
         deltas[loser] = -pts
         scores = [a + b for a, b in zip(scores, deltas)]
+        kyotaku = 0
         pending.append({"type": "hora", "actor": winner, "target": loser,
                         "deltas": deltas})
         pending.append({"type": "end_kyoku"})

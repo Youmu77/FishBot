@@ -451,25 +451,38 @@ class Weights:
     #: 非空，且这一项 > 0。任一为空，`keep_safe` 恒 0、打分逐位回到旧口径。
     keep: float = 0.0
 
-    #: ── P 层：候选池按**面子手**向听再筛一次 ────────────────────────
+    #: ── 向听：从「硬筛」改成「打分项」 ──────────────────────────────
     #:
-    #: **不是权重，是个开关**，但放这里：它和上面这些一样，都是「执行器这一层
-    #: 怎么挑牌」的口径；而且 `Weights` 已经是座位级的，扫参 / 2v2 不用另开
-    #: 一条接线（`--set std_layer=false` 就能 A/B）。
+    #: **2026-12-13：候选池不再按向听做字典序筛选。** 之前 `pick_discard` 和
+    #: `feat._discard_options` 都是先 `best = min(s)`、再 `pool = [s == best]`，
+    #: 于是「为染手 / 全带主动退一向听」在结构上不存在——`yaku` 再大也只在同
+    #: 向听的候选之间比。实测后果就是那七个役系统性偏低（相对人类和了里的
+    #: 占比）：平和 0.89x、混一色 0.56x、对对和 0.55x、三色 0.66x、
+    #: 清一色 0.37x、混全 0.43x、纯全 0.13x。梯度恰好是「离牌效自然到达有多远」。
     #:
-    #: 病灶：`shape.shanten()` 是 `min(标准型, 七对子, 国士)`，而
-    #: `struct.structure_score()` 只分解面子手。两条路线并存时，向听低的那条
-    #: 不一定是面子手，形态分就会拿「面子手 2 向听的搭子分」去和「面子手 1
-    #: 向听的」比——`_dfs` 给面子 0 分、只给搭子计分，向听高的手牌搭子位更多，
-    #: 分反而更高。**形态分和向听在打架**，实测 34.7% 的手牌有这种分叉。
+    #: 现在向听进 `score_option`，是**可交易的分数**：
     #:
-    #: `True`：候选池先按合并向听留最优，再按面子手向听留最优。副露
-    #: （`need < 4`）时两条口径恒等，这一层自动不生效。
-    #: `False`：逐位回到 9.181 之前的候选池（A/B 对照口径）。
+    #:     score -= shanten      * 打完之后合并向听
+    #:     score -= shanten_std  * 打完之后面子手向听
     #:
-    #: 依据见 `开发记录.md` 9.182：P 砍掉 13% 的候选，真误杀 0.005%~0.1%，
-    #: 且只出现在两条路线各自听牌的局面。
-    std_layer: bool = True
+    #: `pool_k` 只管候选池半径（性能），不管语义。**要复现旧行为**给
+    #: `pool_k=0` + 一个压过其他所有项的大 `shanten`：其他项总分上限约 70
+    #: （`value` 28 + `menzu` 10.8 + `winrate` 8 + `struct` 7 + `eff` 5.3 …），
+    #: 所以 1000 足够；`shanten_std=100` 同理。
+    #:
+    #: **原 `std_layer` 的语义现在是 `shanten_std > 0`。** 那个 bool 是
+    #: 2026-12-12 为「七对子进张折价后两条路一致」加的：`shape.shanten()` 是
+    #: `min(标准型, 七对子, 国士)`，而 `structure_score()` 只分解面子手，两条
+    #: 路线并存时形态分和向听会打架（实测 34.7% 手牌有分叉）。副露时
+    #: （`need < 4`）两条口径恒等，这一项自动不生效。
+    shanten: float = 2.0
+    shanten_std: float = 0.3
+    #: 候选池半径：只保留「打完之后合并向听 <= 最优 + pool_k」的候选。
+    #:
+    #: 0 = 旧行为（只留最优）；99 = 字面意义的全放开。实战里一次退两步极其
+    #: 罕见，所以 2 够用。**调大它会线性拖慢决策**：每个候选都要算
+    #: `effective_tiles`（内含 34 次 `shanten`）+ `yaku_parts` + `structure_score`。
+    pool_k: int = 2
 
     def __post_init__(self) -> None:
         """挡掉 nan / inf / 表长不对。
@@ -483,12 +496,19 @@ class Weights:
         合理区间写在 README「执行器的参数」那节。
         """
         for name in ("eff", "tsumogiri", "dora", "red", "safety", "struct", "yaku",
-                     "menzu", "winrate"):
+                     "menzu", "winrate", "shanten", "shanten_std"):
             v = getattr(self, name)
             if isinstance(v, bool) or not isinstance(v, (int, float)):
                 raise TypeError(f"Weights.{name} 要是数字，得到 {v!r}")
             if not math.isfinite(v):
                 raise ValueError(f"Weights.{name} 必须是有限数，得到 {v!r}")
+        #: `pool_k` 是半径，必须是**非负整数**。给负数等于把最优解自己筛掉，
+        #: 池子可能空——空池在 `_discard_options` 里会一路退到「打第一张」，
+        #: 那是合法但静默的行为，比当场炸掉糟。
+        if isinstance(self.pool_k, bool) or not isinstance(self.pool_k, int):
+            raise TypeError(f"Weights.pool_k 要是整数，得到 {self.pool_k!r}")
+        if self.pool_k < 0:
+            raise ValueError(f"Weights.pool_k 不能为负，得到 {self.pool_k}")
         # 表长短了会在 `score_option` 里悄悄跳过一格，长了没人发现——两头都得挡
         if len(self.kind) != N_KINDS:
             raise ValueError(
@@ -527,11 +547,16 @@ class Weights:
         `keep` 也是加项，任一非 0 时排序就不再由 `eff` 单独决定，早停会漏候选。
         默认被 `struct=0.7122` 掩盖（先撞 struct 就返回 False），只要扫参把
         `struct` 归零就发作。
+
+        **`shanten` / `shanten_std` 是 2026-12-13 补的**（同一类错误）：向听
+        从硬筛改成打分项之后，它们也是 `score_option` 里的加项。`pool_k` 不用查
+        ——它只决定候选池大小，不影响池内的排序口径。
         """
         return (self.tsumogiri == 0 and self.dora == 0 and self.red == 0
                 and self.safety == 0 and self.struct == 0 and self.yaku == 0
                 and self.menzu == 0 and self.value == 0 and self.keep == 0
                 and self.winrate == 0
+                and self.shanten == 0 and self.shanten_std == 0
                 and not any(self.kind) and not any(self.kind_n)
                 and not any(self.suit))
 
@@ -542,8 +567,14 @@ class Weights:
 #: **`menzu=0` 是 2026-12-12 补的（9.203 第 2 条）。** 这一项 9.189 才加，默认
 #: 1.8285；不显式清零的话「纯牌效基线」会带着 1.8285 的面子项——12-05 那一版没有它。
 #: 其余字段（`winrate` / `keep` / `value` / `suit`）默认就是 0 / 全 0，不用写。
+#:
+#: **`shanten` / `shanten_std` / `pool_k` 是 2026-12-13 补的。** 向听从硬筛改成
+#: 打分项之后，不显式清零的话这个「纯牌效」基线会带着 `shanten=2.0`——而且
+#: `is_pure_eff()` 会当场返回 False，早停失效。`pool_k=0` 才是 12-05 那版的口径
+#: （只留向听最优的候选）。
 BASELINE_WEIGHTS = Weights(eff=1.0, tsumogiri=100.0, dora=0.0, red=0.0,
                            safety=0.0, struct=0.0, yaku=0.0, menzu=0.0,
+                           shanten=0.0, shanten_std=0.0, pool_k=0,
                            kind=(0.0,) * N_KINDS,
                            kind_n=(0.0,) * N_GAPS)
 
@@ -757,6 +788,17 @@ class DiscardOption:
     #: （见 `artifacts/probe_yaku_unit.py`），只有役牌例外（三个字段被混合）。
     yaku_split: tuple[float, ...] = ()
 
+    #: 打掉之后**面子手**几向听（`shape.standard_shanten`），`Weights.shanten_std`
+    #: 打开时进打分。**-1 = 没填**（手工构造的候选、或调用方没算），不生效。
+    #:
+    #: 补的是「两条路线并存」那一维：`shanten` 是 `min(标准型, 七对子, 国士)`
+    #: 的合并口径，而 `structure_score()` 只分解面子手——两条路线并存时，形态分
+    #: 会拿「面子手 2 向听」去压「面子手 1 向听」，两者打架（实测 34.7% 手牌
+    #: 有这种分叉）。这是原来 `Weights.std_layer` 那个硬筛的线性化版本。
+    #:
+    #: **只能放最后**：前四个字段没有默认值，这个有。
+    shanten_std: int = -1
+
 
 def score_option(o: DiscardOption, weights: Weights | None = None) -> float:
     """一张候选值多少分。分高的打出去。
@@ -772,6 +814,20 @@ def score_option(o: DiscardOption, weights: Weights | None = None) -> float:
     if weights is None:
         weights = current()
     score = weights.eff * o.effective
+    #: 向听项。**2026-12-13：这是原来那道硬筛的线性化。** 候选池不再按
+    #: 「打完不升向听」过滤（`feat._discard_options` / `pick_discard` 只按
+    #: `pool_k` 取半径），改由这两项罚分——向听终于是**可交易的分数**，
+    #: 染手 / 全带那些「主动退一向听」的路线才存在。
+    #:
+    #: 合并向听（含七对子 / 国士）和面子手向听分开罚：后者是原 `std_layer`
+    #: 的职责，`structure_score` 只分解面子手，两者并存时会打架。
+    #: `-1` 是「没填」的哨兵（手工构造的候选没有这一项）。
+    if weights.shanten:
+        score -= weights.shanten * getattr(o, "shanten", 0)
+    if weights.shanten_std:
+        _ss = getattr(o, "shanten_std", -1)
+        if _ss >= 0:
+            score -= weights.shanten_std * _ss
     # 形态和役种排在进张之后、摸切和牌种之前。顺序有含义：进张是硬指标
     # （少 4 张就少 4 分，翻不了盘），这两项负责的是「进张一样多的时候选哪个」，
     # 而摸切和牌种是更弱的偏好，不该压过结构。
@@ -1023,9 +1079,12 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
         1. 加权分数（越高越愿意打），见 `Weights`
         2. 牌的 id 小的优先，纯粹让答案稳定
 
-    **向听是硬门槛，不打分。** 标定数据支持这一点：真牌谱里 87.6% 的分歧中
-    人类和纯牌效的向听数一样，只有 12.4% 愿意差一向听——那部分是在换打点或
-    防守，得等人家的特征层做出来才谈得上建模。现在硬拦着，宁可漏，不可乱。
+    **向听是可交易的分数，不是门槛**（2026-12-13）。早先它是字典序第一键，
+    候选池先按 `s == best` 筛一遍——于是「为染手 / 全带主动退一向听」在结构上
+    不存在。标定数据显示人类只有 12.4% 的分歧愿意差一向听，所以硬拦着曾经是
+    合理的近似；但那 12.4% 恰好就是这些役的全部来源，代价是七个役相对人类
+    系统性偏低（混一色 0.56x、清一色 0.37x、纯全 0.13x）。现在由
+    `Weights.shanten` / `shanten_std` 罚分，`pool_k` 只限半径。
 
     **这条路看不见两样东西**，都是因为它不碰 state：赤五（`is_red` 恒 False，
     `n_dora` 只会是 0/1），以及风向（`seat_wind` / `round_wind` 不传时风牌
@@ -1037,46 +1096,50 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
     if candidates is None:
         candidates = [t for t in range(34) if counts[t] > 0]
 
-    # 第一遍：只看向听
-    #: `std_layer` 是 P 层的第二道筛（见 `Weights.std_layer`）。**2026-12-12 补上**：
-    #: 这道筛原来只在特征层（`feat._discard_options`）实现，这条路没有——于是
-    #: `--set std_layer=false` 只对一条路有效，而 `test_feat` 的「两条路必须一致」
-    #: 靠的是「碰巧选中同一张」。七对子进张开始折价之后，那个巧合当场破了
-    #: （143 个决策点里 1 个分叉：`discard_options` 按面子手向听筛掉了 9p，
-    #: 这条路还留着它）。这里补齐之后两条路的候选池是同一个口径。
-    std_layer = weights.std_layer
+    # 第一遍：看每张候选打完之后的向听（**不筛，只按半径取池**）
+    #: **2026-12-13：从「字典序硬筛」改成「按半径取池 + 向听进打分」。**
+    #: 原来这里是 `cands = [t for s, _, t in scored if s == best_s]`，向听一旦
+    #: 不是最优就当场出局——`Weights.yaku` 再大也只能在同向听的候选之间比，
+    #: 染手 / 全带那些「主动退一向听」的路线在结构上不存在（实测那七个役相对
+    #: 人类全部系统性偏低）。现在只按 `pool_k` 取半径，两个向听都交给
+    #: `score_option` 罚分（`Weights.shanten` / `shanten_std`）。
+    #:
+    #: `shanten_std` 为 0 时不算面子手向听——省一次 DFS，`DiscardOption` 用
+    #: −1 表示「没填」。
+    pool_k = weights.pool_k
     scored: list[tuple[int, int, int]] = []
     for tile in sorted(candidates):
         counts[tile] -= 1
         s = shanten(counts, need)
-        ss = standard_shanten(counts, need) if std_layer else s
+        ss = standard_shanten(counts, need) if weights.shanten_std else -1
         counts[tile] += 1
         scored.append((s, ss, tile))
     if not scored:
         raise ValueError("没有候选牌可打")
     best_s = min(s for s, _, _ in scored)
-    cands = [t for s, _, t in scored if s == best_s]
-    if std_layer:
-        best_ss = min(ss for s, ss, _ in scored if s == best_s)
-        cands = [t for s, ss, t in scored if s == best_s and ss == best_ss]
-    if len(cands) == 1:
-        return cands[0]
+    scored = [x for x in scored if x[0] <= best_s + pool_k]
+    if len(scored) == 1:
+        return scored[0][2]
 
-    # 第二遍：只对并列最优的算有效牌并打分
-    pure = weights.is_pure_eff()
+    # 第二遍：对池内的算有效牌并打分
+    #: 纯 eff 早停只在**池子也是单一向听**时才安全：`cutoff` 拿 `best_eff` 当
+    #: 下界，而不同向听的 `effective` 不可比（池里 2 向听的 15 枚「看起来」
+    #: 比 1 向听的 8 枚多）。所以 `pool_k > 0` 时一律关早停。
+    pure = weights.is_pure_eff() and not pool_k
     best_key = None
     best_tile = None
     best_eff = None
-    for tile in cands:
+    for s0, ss0, tile in scored:
         # `kind_n` 要看**打之前**的 14 张（对子要算进去），所以得在 `-= 1` 之前。
         gap = kind_n(tile, counts)
         counts[tile] -= 1
-        # best_s 就是打掉这张之后的向听数（第一遍算的），不用重算。
-        # 早停只给下界，而分数不只依赖 eff 时下界不能拿来排除候选，所以只在
-        # 纯 eff 模式下开（`cutoff`）。这正是 `BASELINE_WEIGHTS` 那套的行为。
+        # `base` 必须传**这张牌自己的**向听（`s0`），不能传 `best_s`：
+        # `effective_tiles` 数的是「摸到能降到 base 以下的牌还剩几张」，池里各
+        # 候选向听不同，共用同一个 base 会让「比最优差一向听」的候选数出一批
+        # 根本降不下来的牌，eff 虚高。
         # `chiitoi_damp=True` 和 `feat` 那条路同口径——两处各算一套会让
         # `test_feat` 的「两条路一致」直接漂掉。
-        eff = effective_tiles(counts, need, seen, base=best_s,
+        eff = effective_tiles(counts, need, seen, base=s0,
                               cutoff=best_eff if pure else None,
                               chiitoi_damp=True)
         # 形态和役种必须在 `counts` 还是 13 张的时候算——`+= 1` 之后就变回
@@ -1116,7 +1179,7 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
         # 这条路只有 `dora` 集合（去重过的），也看不见赤五——它是兜底，不是常态。
         # 所以 `n_dora` 只能给 0/1，`is_red` 一律 False。要精确区分赤五走特征层。
         # 同理，不传 `seat_wind` / `round_wind` 时风牌只能算客风（见 `tile_kind`）。
-        o = DiscardOption(tile=tile, shanten=best_s, effective=eff,
+        o = DiscardOption(tile=tile, shanten=s0, shanten_std=ss0, effective=eff,
                           is_drawn=tile == drawn,
                           n_dora=1 if tile in dora else 0,
                           tile_kind=tile_kind(tile, seat_wind, round_wind),
