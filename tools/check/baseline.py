@@ -52,7 +52,7 @@ def _init(mode: str, overrides: dict | None = None) -> None:
     SimpleAgent，测到的是绝对表现。
 
     **2026-12-10 23:3x：归位改成和 `quad.py` 共用 `tools/game/knobs.py`。**
-    以前这里维护一份 `if/elif` 链、`quad.py` 另一份，两份不同步过（9.139 给
+    以前这里维护一份 `if/elif` 链、`quad.py` 另一份，两份不同步过（0.9.139 给
     那边加了 `winrate_names`，这边忘了）。现在 9 个配置类全都认，包括原来两边
     都不认的 `ScopeConfig` / `StyleConfig` / `ValueConfig`。
 
@@ -72,7 +72,7 @@ def _init(mode: str, overrides: dict | None = None) -> None:
         scope.configure(enabled=True)
         winrate.configure(enabled=True)
         planner.configure(enabled=True)
-        #: **2026-12-10 23:4x：`all` 含 value depth 1**（9.141 落默认）。
+        #: **2026-12-10 23:4x：`all` 含 value depth 1**（0.9.141 落默认）。
         #: 显式写出来而不是靠默认值——这个档的口径要能一眼看清，别让它跟着
         #: `ValueConfig` 的默认值悄悄变。
         value.reset()

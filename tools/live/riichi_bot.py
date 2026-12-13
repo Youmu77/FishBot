@@ -46,7 +46,7 @@
 `kind` 那 10 次发出去的是 `5p`（`possible_actions` 里的准确写法），
 协议上合法——`fallback` 才是唯一会改变决策的档，而它没被触发过。
 
-对账脚本用法见 `开发记录.md` 9.172：monkey-patch `run_env.pick_action` 旁路统计，
+对账脚本用法见 `开发记录.md` 0.9.172：monkey-patch `run_env.pick_action` 旁路统计，
 对局仍由原逻辑推进。
 """
 from __future__ import annotations

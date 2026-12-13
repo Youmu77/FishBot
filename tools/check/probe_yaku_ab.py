@@ -11,7 +11,7 @@
     prev  这一轮之前的十二项，`potential_pts_per_point = 147`
     now   现役十九项，`potential_pts_per_point = 126`
 
-**`rule.Weights.yaku` 两组相同（现役值；9.128 起是 0.148）。** 它在模块 import
+**`rule.Weights.yaku` 两组相同（现役值；0.9.128 起是 0.148）。** 它在模块 import
 时就绑进了函数默认参数，worker 里改不动；而它对两组的影响一样，不影响差值的方向。
 """
 from __future__ import annotations

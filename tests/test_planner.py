@@ -62,7 +62,7 @@ def test_anchors():
     check("东一 5000 → 1.5", round(aggressiveness(5000, 0, 8, cfg), 6), 1.5)
     check("东一 50000 → 0.8", round(aggressiveness(50000, 0, 8, cfg), 6), 0.8)
     #: **2026-12-09 18:58 改**：`up_widen` / `down_widen` 从 4.0 / 2.0 降到
-    #: 0.16 / 0.16（语料实测，`开发记录.md` 9.76）。南一的两个锚点因此从
+    #: 0.16 / 0.16（语料实测，`开发记录.md` 0.9.76）。南一的两个锚点因此从
     #: 2.5 / 0.6 变成 1.54 / 0.784——人类从东二到南四的**跨度**只放大 12%，
     #: 不是 200%。东一的两个锚点不变（`w = 0`，放大项不参与）。
     check("南一 5000 → 1.54", round(aggressiveness(5000, 4, 8, cfg), 6), 1.54)
@@ -84,7 +84,7 @@ def test_monotone():
     check("点数越低越凶", all(a > b for a, b in zip(vals, vals[1:])), True)
 
     # 同样的点数，局数越后偏离越大（**但只大一点点**：人类跨度从东二到南四
-    # 只放大 12%，见 `开发记录.md` 9.76）
+    # 只放大 12%，见 `开发记录.md` 0.9.76）
     check("5000 点：东一 1.5 → 南一 1.54",
           (round(aggressiveness(5000, 0, 8, cfg), 6),
            round(aggressiveness(5000, 4, 8, cfg), 6)), (1.5, 1.54))
@@ -92,7 +92,7 @@ def test_monotone():
           (round(aggressiveness(50000, 0, 8, cfg), 6),
            round(aggressiveness(50000, 4, 8, cfg), 6)), (0.8, 0.784))
     # 落后方的放大倍数仍比领先方大（0.04 对 0.016，2.5 倍），但两者都只有
-    # 百分之几——局数不是「放大差距」的旋钮，见 9.76
+    # 百分之几——局数不是「放大差距」的旋钮，见 0.9.76
     up = aggressiveness(5000, 4, 8, cfg) - aggressiveness(5000, 0, 8, cfg)
     down = aggressiveness(50000, 0, 8, cfg) - aggressiveness(50000, 4, 8, cfg)
     check("落后放大 0.04 > 领先放大 0.016", (round(up, 6), round(down, 6)),
@@ -270,7 +270,7 @@ def test_wiring():
     print("\n【接线：关掉时逐位不变】")
     from mjbot import act, rule, value
 
-    #: **value 层要临时关掉。** 它 2026-12-10 23:4x 落默认（9.141）之后，
+    #: **value 层要临时关掉。** 它 2026-12-10 23:4x 落默认（0.9.141）之后，
     #: `_plan_weights` 的配对逻辑会把 `Weights.value` 自动填成 3.0，于是
     #: `_plan_weights(OPEN_PLAN)` 不再逐字段等于 `DEFAULT_WEIGHTS`。那不是
     #: planner 接线改了行为，是另一层在起作用——这个函数只测 planner。

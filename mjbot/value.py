@@ -104,9 +104,9 @@
 
 > **`Weights.value` 单独设（`value.enabled` 关着）仍然无效**——这一点没变，
 > `hand_value` 第一行就返回 0，乘到的永远是 0。和 `Weights.eff` 被清零是同一类坑
-> （`开发记录.md` 9.139）。
+> （`开发记录.md` 0.9.139）。
 >
-> **入口 9.140 已补齐**：`--set value.enabled=true` 和 `quad --group 4` 现在都能用了。
+> **入口 0.9.140 已补齐**：`--set value.enabled=true` 和 `quad --group 4` 现在都能用了。
 
 ## 验收（2026-12-08 23:35–23:41 实测，200 场 / 445~457 个立直点）
 
@@ -155,7 +155,7 @@
 
 **bot 立得比人类多（69.1% vs 58.0%），多出来的全在窄听。** 原因在
 `riichi._worth_detail` 的 `if han <= 0: return True`——嵌张可立点里 93% 是无役的，
-于是全被放行。详见 `开发记录.md` 9.44（9.43 的结论错在分母，那一节有修正说明）。
+于是全被放行。详见 `开发记录.md` 0.9.44（0.9.43 的结论错在分母，那一节有修正说明）。
 
 ## 2026-12-11：概率侧和打点侧改成复用 `riichi`
 
@@ -209,7 +209,7 @@ from .yaku import score_hand
 
 @dataclass(frozen=True)
 class ValueConfig:
-    """**默认开着，depth 1**（2026-12-10 23:4x 落默认，9.141）。
+    """**默认开着，depth 1**（2026-12-10 23:4x 落默认，0.9.141）。
 
     关着时 `hand_value()` 恒返回 0，`score_option` 那一项不生效。`MJ_VALUE=0`
     仍可整个关掉，方便 A/B。
@@ -220,7 +220,7 @@ class ValueConfig:
     `tanki_middle_scale` / `furiten_scale` / `ron_factor` / `ron_factor_riichi`）
     全部是「概率侧自己写一套」留下的。现在概率走 `riichi.remaining_tiles`、
     和率走 `winrate.prob`、打点走 `riichi._points_at`，那些逐项就都没有独立
-    真值源了——留着只会变成第二个会漂移的副本（`riichi` 那边 9.108 删八个
+    真值源了——留着只会变成第二个会漂移的副本（`riichi` 那边 0.9.108 删八个
     软闸的依据就是这个：静默跑一个失效配置比直接删字段危险得多）。
 
     `extra_han` / `tsumo_share` / `furiten_penalty` **不在这个类里**，运行时读
@@ -247,7 +247,7 @@ class ValueConfig:
     #: depth 1：最多展开几种进张（按剩余枚数取前几名）。
     max_feeds: int = 12
 
-    #: 一向听那一档要不要展开（depth 1）。**默认开**（9.141）。
+    #: 一向听那一档要不要展开（depth 1）。**默认开**（0.9.141）。
     #:
     #: 这一档是 `value` 的主战场：和了率涨的 2.2pt 全在这里，depth 0 只涨 0.2pt。
     #: 代价 1.11×（`150 all`，12 进程）。`MJ_VALUE_DEEP=0` 可单独关掉做对照。
@@ -283,7 +283,7 @@ class ValueConfig:
 
 
 def _on_from_env() -> bool:
-    """`MJ_VALUE=0` 关掉整层（**默认开**，9.141）。认不出就当开。"""
+    """`MJ_VALUE=0` 关掉整层（**默认开**，0.9.141）。认不出就当开。"""
     v = os.environ.get("MJ_VALUE", "").strip().lower()
     if v in ("0", "off", "false", "no"):
         return False
@@ -323,7 +323,7 @@ VALUE_DEFAULT = ValueConfig(enabled=_on_from_env(), deep=_deep_from_env(),
 #: **这个变量是 2026-12-11 补的，补之前 `run_env` 写的是
 #: `value.configure(cfg=value.ValueConfig())`** —— 那是 dataclass 的默认构造，
 #: 不带 env，于是 `MJ_VALUE=0` / `MJ_VALUE_DEEP=0` / `MJ_VALUE_ASSUME_RIICHI=0`
-#: 在所有 benchmark 路径上**全部静默失效**（9.141 把默认翻成 True/True 之后它们
+#: 在所有 benchmark 路径上**全部静默失效**（0.9.141 把默认翻成 True/True 之后它们
 #: 才真正变得不可见：翻之前 `ValueConfig()` 恰好等于「关」，所以没人发现）。
 #: 实测症状是：加 `MJ_VALUE_ASSUME_RIICHI=0` 跑 150 场，15 个指标**逐位相同**。
 _FACTORY: ValueConfig = VALUE_DEFAULT

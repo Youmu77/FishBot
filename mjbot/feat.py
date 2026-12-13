@@ -330,7 +330,7 @@ def _discard_options(state, counts: list[int], seen: list[int],
     #: **只能是 `hand_red_kinds`，不能是 `red_kinds`。** `red_kinds` 把副露区也算
     #: 进来了：吃/碰过一张赤五之后它一直留着那个种类，而手里可能早就没有赤了。
     #: 2026-12-12 线上就是在这里把摸到的**普通** 5p 标成赤、发了 `5pr`，服务器
-    #: `possible_actions` 里只有 `5p` → 一路掉到 `kind` 档 → 进程崩掉（9.214）。
+    #: `possible_actions` 里只有 `5p` → 一路掉到 `kind` 档 → 进程崩掉（0.9.214）。
     hand_reds = getattr(state, "hand_red_kinds", None) or set()
     drawn_red = getattr(state, "drawn_red", False)
     # 风向要一次，候选里逐张查——自风 / 场风 / 连风的档位靠它分。
@@ -405,16 +405,16 @@ def _discard_options(state, counts: list[int], seen: list[int],
         #: 它和 `PotentialConfig.chiitoi` 必须联合标定，见 `struct.structure_score`。
         shp = structure_score(counts, need,
                               chiitoi_pair=_potential_current().chiitoi_shape)
-        #: **`menzu` 在这一行才拿到对的口径（2026-12-12，9.203 第 16 条）。**
+        #: **`menzu` 在这一行才拿到对的口径（2026-12-12，0.9.203 第 16 条）。**
         #: 原来它写在 `counts[tile] += 1` **之后**的 `common` 里——那时 `counts`
         #: 已经回到 14 张，同一决策点所有候选的拆法相同，`menzu` 恒等，`argmax`
         #: 永远不变。`fit_discard.py:123` 用的是打完之后的 13 张，两处口径不一致，
-        #: 所以 9.189 估出的 1.8285 从未生效。这里跟拟合口径对齐。
+        #: 所以 0.9.189 估出的 1.8285 从未生效。这里跟拟合口径对齐。
         _menzu = _cached(tuple(counts), need)[0]
         # 断幺 / 役牌 / 混一色三项都要，役牌还得分场风自风，所以得把风位和
         # 副露组数一起传进去——只给平铺的牌列表分不出「还剩几个面子要做」。
         #:
-        #: **9.129：一次 `yaku_parts` 同时拿总和与 24 个分项。** `yaku_value` 本来
+        #: **0.9.129：一次 `yaku_parts` 同时拿总和与 24 个分项。** `yaku_value` 本来
         #: 就是 `sum(yaku_parts) × scale`，所以这里**不增加调用次数**，数值逐位相同
         #: （`scale` 那一步照抄 `yaku_value` 的实现）。分项给条件 logit 拆项标定用，
         #: 作为旁路字段 `yaku_split` 带出去；`score_option` 只读 `yaku` 总和。

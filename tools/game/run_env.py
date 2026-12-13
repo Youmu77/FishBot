@@ -722,7 +722,7 @@ def apply_seat_cfg(cfg) -> None:
     #: 给 `None` 回默认而不是「跳过」：跳过会把上一个座位的档位串到这一手，
     #: `winrate` / `planner` / `weights` 那三次踩的是同一个坑。
     #:
-    #: **默认是开着的**（9.141 起 `ValueConfig.enabled/deep = True/True`），所以
+    #: **默认是开着的**（0.9.141 起 `ValueConfig.enabled/deep = True/True`），所以
     #: `off` 这类档位必须**显式传 `ValueConfig(enabled=False, deep=False)`** 才
     #: 真的关掉——`duel._TIER_LAYERS` 就是 2026-12-11 补的这一格。
     #:
@@ -732,7 +732,7 @@ def apply_seat_cfg(cfg) -> None:
     #: **2026-12-11 修：这里原来写的是 `value.configure(cfg=value.ValueConfig())`。**
     #: 那是 dataclass 的默认构造，**不带 `MJ_VALUE*` 环境变量**——于是
     #: `MJ_VALUE=0` / `MJ_VALUE_DEEP=0` / `MJ_VALUE_ASSUME_RIICHI=0` 在所有
-    #: benchmark 路径上全部静默失效。9.141 之前 `ValueConfig()` 恰好等于「关」，
+    #: benchmark 路径上全部静默失效。0.9.141 之前 `ValueConfig()` 恰好等于「关」，
     #: 所以没人发现；翻成默认开之后它就变成「env 设了也没用」。
     #: 症状：加 `MJ_VALUE_ASSUME_RIICHI=0` 跑 150 场，**15 个指标逐位相同**。
     #: 现在走 `reset()`，和 `rule` 那一段对称，回的是「出厂值 + env」。
@@ -789,7 +789,7 @@ def play_lineup(seed: int, seat_cfgs: dict, game_mode: int = 2,
     def push_increment(obs_all: dict, pid) -> None:
         """把这一批增量事件拼好、喂给四个座位。
 
-        三条规则，都是实测出来的（开发记录 9.83）：
+        三条规则，都是实测出来的（开发记录 0.9.83）：
 
         * **只取非 pid 的三个座位**。pid 那个座位的 `new_events()` 恒为空
           （679/680 步），因为它决策要的信息全在 obs 对象里，引擎不给它发事件。

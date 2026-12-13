@@ -9,9 +9,9 @@
 
 1. `Weights.eff` —— 字段读得到、赋值也生效，但 `act._speed_weights` 在
    `WinRateConfig.discard=True` 时把它 `replace` 成 0。四档扫参跑出**逐位相同**
-   的四组数据才发现（9.139）。
+   的四组数据才发现（0.9.139）。
 2. `act.WINRATE_DISCARD_W` —— 根本不是配置字段，是个模块常量，扫参工具看不见。
-   已提成 `WinRateConfig.discard_w`（9.139）。
+   已提成 `WinRateConfig.discard_w`（0.9.139）。
 3. `ValueConfig` —— 字段齐全、`configure()` 也有，但 `baseline.py --set` 和
    `quad._build` 的归位表里都没有它，只有 `MJ_VALUE` 环境变量。
 
@@ -21,7 +21,7 @@
   `knobs.SEAT_ORDER`（归位表的顺序）逐位相同。差一位 = 四个配置全串味，
   而且不报错、不崩，只是数据变成垃圾。
 - **单一来源**：两个扫参工具都得从 `knobs` 拿归位结果，不许再各写一份
-  `if/elif` 链。那份链曾经有两份（9.139 给了 quad 加 `winrate_names`，
+  `if/elif` 链。那份链曾经有两份（0.9.139 给了 quad 加 `winrate_names`，
   baseline 那边忘了）。
 - **重名字段**：同一字段名出现在多个配置类里，裸写就有歧义。这是唯一会**静默**
   出错的形态——`enabled` 在 7 个类里都有，以前 `--set enabled=false` 会落给

@@ -45,7 +45,7 @@ from mjbot.winrate import WinRateConfig                    # noqa: E402
 
 #: `_cfg` 返回的元组长度 = `run_env.SEAT_KEYS` 的格数（9）。
 #:
-#: 2026-12-11 从 7 改成 9：补了 `value` 格（9.141 把 `ValueConfig` 默认翻成开后，
+#: 2026-12-11 从 7 改成 9：补了 `value` 格（0.9.141 把 `ValueConfig` 默认翻成开后，
 #: 靠 `apply_seat_cfg` 补 `None` 等于「回默认 = 开着」，`duel` 的 `off` 就和
 #: `baseline.py 150 off` 不是同一个配置了）。第 7 格仍是 `weights`（给 `None` =
 #: `rule.reset()`），第 8 格（下标 8）是 `value`。
@@ -138,7 +138,7 @@ def main() -> int:
     print("\n── `value`：`off` 侧必须显式关，`all` 侧必须和基线同源 ──")
     #: 和 `baseline.py` 的档位逐字对齐：`all` 用 `ValueConfig()`（默认开、depth 1），
     #: `off` / `meld-only` / `off+plan` 用 `ValueConfig(enabled=False, deep=False)`。
-    #: 9.141 翻默认时只改了 `baseline.py`，`duel` 这边靠 `None` 补默认，于是
+    #: 0.9.141 翻默认时只改了 `baseline.py`，`duel` 这边靠 `None` 补默认，于是
     #: `duel` 的 `off` 实际带着 value depth 1——2026-12-11 补的正是这一格。
     for name in _TIER_LAYERS:
         vc = _cfg(name)[8]

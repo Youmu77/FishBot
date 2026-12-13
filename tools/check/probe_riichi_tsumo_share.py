@@ -4,11 +4,11 @@
     python tools/check/probe_riichi_tsumo_share.py            # 全量（16,713 份）
     python tools/check/probe_riichi_tsumo_share.py --n 600    # 等步长抽样
 
-判据（见 `开发记录.md` 9.90）：
+判据（见 `开发记录.md` 0.9.90）：
 
 * **立直和牌**：这一局的 `hora`，actor 在本局有过 `reach`。
 * **自摸**：`hora.target == hora.actor`。mjai 的 `hora` 没有 `tsumo` 字段，
-  自摸和荣和靠对家区分——这是 9.90 那次踩过的坑（第一版按字段判，自摸率
+  自摸和荣和靠对家区分——这是 0.9.90 那次踩过的坑（第一版按字段判，自摸率
   统计出来是 0.0%）。
 
 `reach` 用的是**宣言**那一刻，不是 `reach_accepted`：宣言后别人荣和的话这局

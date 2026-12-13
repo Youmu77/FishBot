@@ -96,7 +96,7 @@ def _build(spec: str):
     **字段名归位走 `knobs`（2026-12-10 23:3x）。** 原来这里是 `if/elif` 链，只认
     `PlanConfig` / `RiichiConfig` / `PotentialConfig` / `Weights` / `WinRateConfig`
     五个，其余兜底塞 `MeldConfig`。`baseline.py --set` 那边另有一份，两份不同步过：
-    9.139 给这边加了 `winrate_names`，那边忘了。现在共用 `tools/game/knobs.py`，
+    0.9.139 给这边加了 `winrate_names`，那边忘了。现在共用 `tools/game/knobs.py`，
     `ScopeConfig` / `StyleConfig` / `ValueConfig` 也随之有了出口——之前这三类
     40 个字段只有 `MJ_*` 环境变量，扫不了参。
 

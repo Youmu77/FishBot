@@ -33,7 +33,7 @@ X 占 0/2、Y 占 1/3（**恒为对家，全程不换**），同一个种子跑*
 
 **为什么对家而不是相邻**：对家布局局内对称（X 的上家是 Y 的下家，互为镜像），
 且与 2v2-r（`duel_gain` / `duel_value`）同一结构。相邻布局
-（X 坐 0/1，互为上下家）是另一种牌局结构，**历史 2v2 数字因此作废**（9.143）。
+（X 坐 0/1，互为上下家）是另一种牌局结构，**历史 2v2 数字因此作废**（0.9.143）。
 
 **配对单位是种子，不是半庄**：`600` 半庄 = 300 个种子 × 2 场，t 的分母是 300。
 
@@ -58,7 +58,7 @@ X 占 0/2、Y 占 1/3（**恒为对家，全程不换**），同一个种子跑*
 
 **`all+plan` / `all-noplan` / `all+tsumo` 三个名字 2026-12-11 全删。** `all` 自己
 就含 planner 和 value，`all+plan` 只是别名、留着让人以为还差一层；`all-noplan` 是
-9.110 前后的旧口径；`all+tsumo` 早就和 `all` 同值（`tsumo_share` 走代码默认
+0.9.110 前后的旧口径；`all+tsumo` 早就和 `all` 同值（`tsumo_share` 走代码默认
 0.4733）。**要量 planner 的单独贡献，用 `quad.py --group 4` / `quad_scan.py`
 显式给 `plan.enabled=false`。** 开发记录和测试日志里的历史命令原样保留，不再执行。
 
@@ -116,9 +116,9 @@ from reward import RANK_PTS  # noqa: E402  （tools/game，顺位分和 baseline
 #:   自己就含 planner 和 value，那三个名字只制造「差一层」的错觉。量 planner 的
 #:   单独贡献改用 `quad.py --group 4` 显式 `plan.enabled=false`。
 #:
-#: **第 6 位是 `value`（2026-12-11 补，9.141 的尾巴）。** 原来这里是五元组、
+#: **第 6 位是 `value`（2026-12-11 补，0.9.141 的尾巴）。** 原来这里是五元组、
 #: `_cfg` 返回七元组，`value` 那格靠 `apply_seat_cfg` 补 `None`；而 `None` 是
-#: 「回代码默认」——9.141 把 `ValueConfig` 默认翻成开后，`duel.py` 的 `off`
+#: 「回代码默认」——0.9.141 把 `ValueConfig` 默认翻成开后，`duel.py` 的 `off`
 #: 档**实际带着 value depth 1**，和 `baseline.py 150 off`（显式关）不是同一个
 #: 配置。现在显式给：`off` / `meld-only` / `off+plan` 关，其余开。
 #: 原 `lineup_practice.py` 的陪练阵容（2026-12-14 该脚本退役，配置表迁到这里，
@@ -173,7 +173,7 @@ _TIER_LAYERS = {
 #: 役种梯度两档（2026-12-14 从退役的 `duel_yaku.py` 并进来）：
 #: `yaku-grad` = 乘性阻力版，`yaku-old` = 老门禁版。只换 `potential` 一格，
 #: 其余与 `all` 逐字一致（`tsumo_share` 用代码默认 0.4733）。
-#: **与 9.124 那批 `duel_yaku` 数字不可直接比**——那时它显式 `tsumo_share=0.0`。
+#: **与 0.9.124 那批 `duel_yaku` 数字不可直接比**——那时它显式 `tsumo_share=0.0`。
 _YAKU_TIERS = {"yaku-grad": True, "yaku-old": False}
 
 
@@ -213,7 +213,7 @@ def _cfg(name: str):
             rc = RiichiConfig(enabled=r, tsumo_share=0.0)
         else:
             rc = RiichiConfig(enabled=r)
-        #: **`value` 显式给，不要靠 `None` 补默认**（2026-12-11，9.141 的尾巴）。
+        #: **`value` 显式给，不要靠 `None` 补默认**（2026-12-11，0.9.141 的尾巴）。
         #: `deep` 跟 `enabled` 同步关——`enabled=False` 时 `deep` 留着 True 会让
         #: 「关着」的档位和 `baseline.py 150 off` 的 `ValueConfig(enabled=False,
         #: deep=False)` 差一格，两条基线又对不上了。

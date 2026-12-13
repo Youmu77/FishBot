@@ -13,11 +13,11 @@
 
 `scan_file` 复制自 `fit_winrate.py:39-118`，**唯一改动是把 `min(eff, 40)` 换成 `eff`**。
 那个截断让 3/4/5 向听的 P75/P95 全部撞顶 40，真实分布被藏了三个星期
-（见 `开发记录.md` 9.170 §二）。`fit_winrate.py` 那边**没动**——它的四档桶
+（见 `开发记录.md` 0.9.170 §二）。`fit_winrate.py` 那边**没动**——它的四档桶
 （`≤4/5~8/9~16/17+`）不需要精确值，而 `EFF_EXPONENT` 的拟合用的是桶代表值。
 
     python tools/check/probe_eff_dist.py 300     # 3 分钟量级
-    python tools/check/probe_eff_dist.py 1200    # 87,109 个时刻，和 9.163/9.170 同源
+    python tools/check/probe_eff_dist.py 1200    # 87,109 个时刻，和 0.9.163/0.9.170 同源
 
 产出三块：分布表（含幂平均）、`E[(eff/typ)^0.66]` 的归一化检验、按「相对幂平均的倍数」
 分桶的和率（用来判断幂律在哪些向听成立）。

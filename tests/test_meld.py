@@ -48,7 +48,7 @@ def test_default_silent():
     #: 而真正参与计算的是后者（`meld.py` 里算 V 的那三行）。前者没有任何消费者，
     #: 只有这条测试在测它的默认值。现在直接测活的那些字段。
     #: **2026-12-10 03:1x：`points_weight` 从 1.0 改 2.0**（局收支归一的区间内，
-    #: 见 `开发记录.md` 9.101 / 9.100），speed / safety 不变。
+    #: 见 `开发记录.md` 0.9.101 / 0.9.100），speed / safety 不变。
     check("默认权重 speed=1 / points=2 / safety=1",
           (MeldConfig().speed_weight, MeldConfig().points_weight,
            MeldConfig().safety_weight),
@@ -247,7 +247,7 @@ def test_route_cost():
           route_cost(0, 0, cfg, dora=0, has_yaku=False),
           route_cost(0, 0, cfg, dora=0, has_yaku=True))
 
-    # ── 还剩几番的减免（2026-12-09 01:25 接的并入了默认，`开发记录.md` 9.50）──
+    # ── 还剩几番的减免（2026-12-09 01:25 接的并入了默认，`开发记录.md` 0.9.50）──
     #: `open_han` 是「鸣掉之后还剩几番」，和宝牌同样作用在分母上：
     #: 「副露后照样有打点 → 放弃门清不心疼」。
     oh = MeldConfig(enabled=True, open_han_weight=0.23)
@@ -270,7 +270,7 @@ def test_route_cost():
     #: **出厂值是 0**（2026-12-11 23:2x 归零）。`open_han` 在门清候选上几乎恒定
     #: （中位 1.93、`> 0` 占 100%），所以那一项只是恒定打折，均值 0.678 已并进
     #: `route_cost_by_count[0]`。800 种子 `1−0` 顺位 t +0.15、鸣牌率 0.333 vs
-    #: 0.334——分不开，见 `开发记录.md` 9.165。
+    #: 0.334——分不开，见 `开发记录.md` 0.9.165。
     check("出厂值确实进了默认（0 = 这一项关着）", MeldConfig().open_han_weight, 0.0)
 
     # ── 2026-12-11 23:1x：`lost_han` 这一维归零 ──
@@ -314,7 +314,7 @@ def test_route_cost():
     # ── 进度因子：门清期权价不随手牌进度变 ──
     #: **2026-12-10 改了语义。** 原来这里是 U 形（听牌 ×1.96 最贵），依据是「人类
     #: 听牌时可鸣的机会只有 2.2% 会鸣」——但那是**行为倾向**，而且当时执行器根本不
-    #: 判听牌鸣牌（`meld_when_tenpai=False`），那一格从没进过 V。按局收支（9.101），
+    #: 判听牌鸣牌（`meld_when_tenpai=False`），那一格从没进过 V。按局收支（0.9.101），
     #: 路线成本收的是「门清期权价」，**不随当前向听变**；听牌鸣牌真正的代价是「和率
     #: 掉」，已由 `d_speed` 的负值表达。两处都收就是双罚，所以听牌对齐两向听的 0.50。
     check("不传 shanten 就不乘（老调用方行为不变）", route_cost(0, 0, cfg), 1.83)
@@ -483,7 +483,7 @@ def test_tenkei_gain():
 
 
 def test_decouple():
-    print("\n【解耦：tenkei 不再跟 speed_weight 走（9.197）】")
+    print("\n【解耦：tenkei 不再跟 speed_weight 走（0.9.197）】")
     check("默认 situation_gain=1", MeldConfig().situation_gain, 1.0)
     check("默认 tenkei_weight=1", MeldConfig().tenkei_weight, 1.0)
 

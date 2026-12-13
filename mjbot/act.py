@@ -77,7 +77,7 @@ def decide(state, events) -> dict:
     # 不记账：引擎按规则把「抢杠见逃」记成**同巡振听**，bot 这边 `furiten_turn`
     # 还是 False，同一巡后面再有人打出同一张听牌张时照样报荣和，host 按振听
     # 拒收。种子 40078015996776 就是这么炸的（座 2 听 2s/5s、放过别人加杠的
-    # 5s，上家再打 2s 时报了荣和）。见开发记录 9.118。
+    # 5s，上家再打 2s 时报了荣和）。见开发记录 0.9.118。
     if kind == "kakan" and last["actor"] != state.me:
         return _on_chan_kan(state, last)
 
@@ -205,7 +205,7 @@ def _on_my_meld(state) -> dict:
     if tile is not None and tile not in banned and tile in state.hand:
         # 手里有赤五就按赤打——`pending_discard` 只记种类，分不出是哪一张。
         # **必须查 `hand_red_kinds`**：`red_kinds` 含副露区，吃过赤五之后它会一直
-        # 留着那个种类，于是把普通五当赤打出去（2026-12-12 线上崩在这一点，9.214）。
+        # 留着那个种类，于是把普通五当赤打出去（2026-12-12 线上崩在这一点，0.9.214）。
         return {"type": "dahai", "actor": state.me,
                 "pai": _pai_name(tile, tile in state.hand_red_kinds),
                 "tsumogiri": False}    # 没摸牌，这张一定是手里的
@@ -343,7 +343,7 @@ def _with_red(tile: int, n: int, has_red: bool) -> list[str]:
 
 
 #: 打牌层「和率」那一项权重的**出厂值**。真值在 `WinRateConfig.discard_w`
-#: （2026-12-10 提成配置字段，见 9.139），这里只留给文档和测试当锚点。
+#: （2026-12-10 提成配置字段，见 0.9.139），这里只留给文档和测试当锚点。
 #:
 #: 8.0 的来历是**对齐旧口径**、不是拟合：`prob` 对 `eff` 是 0.5 次幂，1 向听
 #: 12→8 枚的 ΔP ≈ 0.068，× 8 = 0.54 分；旧 `eff` 是 0.132 × 4 张 = 0.53 分。
@@ -1071,7 +1071,7 @@ def _kan_option(state) -> dict | None:
     #: 「开杠的权重随激进度上升」就是靠这里的 `points_weight` 落地。
     plan = planner.from_state(state)
     #: 杠的增益单独给（`gain_kan`）：人类杠过率对场况的弹性是四个决策里最大的
-    #: （落后/领先 3.0×，`开发记录.md` 9.73），比立直的 1.9× 还陡。
+    #: （落后/领先 3.0×，`开发记录.md` 0.9.73），比立直的 1.9× 还陡。
     _s = planner._gain(plan.speed, plan.gain_kan)
     _p = planner._gain(plan.points, plan.gain_kan)
     _f = planner._gain(plan.safety, plan.gain_kan)
@@ -1789,7 +1789,7 @@ def _meld_han_after(t: "_MeldTry", kind: str, win_tile: int, after_counts,
 def _meld_lost_han(t: "_MeldTry") -> float:
     """这一鸣会丢几番。**接线层**：门清判断 + 开关 + 风位，算法在 `potential`。
 
-    `potential.lost_han_if_opened` 是纯函数（`开发记录.md` 9.48），拟合脚本
+    `potential.lost_han_if_opened` 是纯函数（`开发记录.md` 0.9.48），拟合脚本
     `fit_meld.py --dump` 也要按门清口径算同一件事——两边不能各写一份。
 
     只在门清（`t.menzen`）时非零：已经副露的手牌，平和 / 一杯口早没了，再鸣一次
@@ -1813,7 +1813,7 @@ def _meld_open_han(t: "_MeldTry") -> float:
 
     **不受 `lost_han_shape` 控制。** 那个开关管「丢番要不要按形状折算」，
     这一项是另一半（剩番）——它在人类回归里是唯一成立的那个方向
-    （β = +0.989、z = 126，`开发记录.md` 9.50）。
+    （β = +0.989、z = 126，`开发记录.md` 0.9.50）。
 
     **`open_han_weight=0` 时直接返回 0，不花这笔钱。** `yaku_parts` 是整个
     副露判据里最贵的一步（`_r_of` 的 DFS），而默认配置不看这个量——每个候选
@@ -1964,7 +1964,7 @@ def _meld_yaku_gain(t: "_MeldTry", kind: str, win_tile: int, after_counts,
         # 等于白送。
         if t.menzen or t.before <= 0:
             yaku_pts = meld.yaku_points(best_pts, t.base_pts)
-        #: **听牌但所有和牌张都无役 → 这一手现在和不了。**（2026-12-12 19:37，9.215）
+        #: **听牌但所有和牌张都无役 → 这一手现在和不了。**（2026-12-12 19:37，0.9.215）
         #:
         #: `_yaku_after_tenpai` 是精确判据：枚举每个和牌张点番，`has_yaku=False`
         #: 就是「一张都没有役」。这时候剩下的价值只有形听罚符和「摸到能改良的
@@ -2025,11 +2025,11 @@ def _meld_yaku_gain(t: "_MeldTry", kind: str, win_tile: int, after_counts,
                   else t.cfg.potential_up_scale)
         yaku_pts += _diff * _scale * t.cfg.potential_pts_per_point
 
-        #: **无役风险（2026-12-12，9.210）**：鸣后没听牌时，听牌那条精确判
+        #: **无役风险（2026-12-12，0.9.210）**：鸣后没听牌时，听牌那条精确判
         #: （`_best_tenpai_points`）用不上——它自己写着「没听牌的手牌还没定型，
         #: 硬算出来是编的」。这里改用连续刻度：`1 − 可副露役最大进度`，进度越低
         #: 越可能无役。折成点数走 `d_points`，**不做硬闸**（理由见
-        #: `MeldConfig.yaku_risk_pts`）。默认 4000（9.212），置 0 = 逐位不变。
+        #: `MeldConfig.yaku_risk_pts`）。默认 4000（0.9.212），置 0 = 逐位不变。
         if t.cfg.yaku_risk_pts:
             _prog = open_yaku_progress(
                 after_hand, flat_after, len(melds_now) + 1, melds_after,
@@ -2062,7 +2062,7 @@ def _meld_value(t: "_MeldTry", kind: str, win_tile: int, after_counts,
                             eff_before=t.eff_before, eff_after=eff,
                             turn=t.state.turn)
 
-    #: **`dora_speed_boost` 2026-12-11 删掉了**（字段和这段逻辑一起）。9.106 两个
+    #: **`dora_speed_boost` 2026-12-11 删掉了**（字段和这段逻辑一起）。0.9.106 两个
     #: 口径都判 0 更好，留一个永远为 0 的字段只会让下次 A/B 的人以为它还生效。
     #: 要复跑那段实验，见 `meld.MeldConfig` 里保留的推理历史和恢复步骤。
 
@@ -2076,7 +2076,7 @@ def _meld_value(t: "_MeldTry", kind: str, win_tile: int, after_counts,
     #:
     #: 于是下面这行出来的 `d_speed` 只剩纯和率改善——`winrate.speed_delta` 的
     #: `SPEED_SCALE × Δlogit(P)`。这才能和 `d_points` 用一组权重比较量纲
-    #: （`开发记录.md` 9.104 待办 1）。
+    #: （`开发记录.md` 0.9.104 待办 1）。
 
     v = MeldValue(
         #: 三项：向听推进 + 进张变化 + 待牌质量，见 `meld.speed_gain`。
@@ -2267,7 +2267,7 @@ def _meld_prepare(state, tile: int, counts) -> "_MeldTry | None":
     # 危险度积分，三套量纲根本不是一回事。
     plan = planner.from_state(state)
     #: 鸣牌的速度权重默认走**单侧收缩**（`one_sided`）：人类中局是倒 U——落后少鸣、
-    #: 领先也略少鸣（`开发记录.md` 9.72）。`_weights` 给的是直线（领先 `speed>1`
+    #: 领先也略少鸣（`开发记录.md` 0.9.72）。`_weights` 给的是直线（领先 `speed>1`
     #: = 多鸣），所以单侧模式下只把 `w>1` 那一侧翻成收缩、落后侧原样保留。
     #: 关掉它（`PlanConfig.gain_meld_one_sided=False`）就是普通线性增益，两侧都按
     #: `1 + g(w−1)`——2026-12-13 提出来的扫参开关，默认 True 行为不变。

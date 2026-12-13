@@ -264,7 +264,7 @@ class Scope:
     #: 留退路是「换一张牌打」，不是「这张牌不许打」。
     #:
     #: **实盘覆盖率很低**（20 场里 `keep_safe` 非零占 3.5%、能改变选择 1.1%，
-    #: 见 `开发记录.md` 9.46），所以 `safety_keep_defend` 默认空。
+    #: 见 `开发记录.md` 0.9.46），所以 `safety_keep_defend` 默认空。
     safety_keep: tuple[KeepRule, ...] = ()
     #: 保留的安全牌总数要不要封顶在向听数上。默认开。
     #:

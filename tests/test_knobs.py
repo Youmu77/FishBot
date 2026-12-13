@@ -167,7 +167,7 @@ def test_baseline_set():
         check("value.enabled 经 knobs.apply 生效", value.current().enabled, True)
         check("value.deep 经 knobs.apply 生效", value.current().deep, True)
         #: 出厂值不能被 `--set` 改掉——`reset` 要仍然可回。
-        #: **2026-12-10 23:4x 起出厂是「开 + depth 1」**（9.141），这条原来写的是
+        #: **2026-12-10 23:4x 起出厂是「开 + depth 1」**（0.9.141），这条原来写的是
         #: 「仍是关着」。depth 2 没落，所以 `deep2` 仍然必须是 False。
         check("出厂 ValueConfig = 开 + depth 1",
               (value.ValueConfig().enabled, value.ValueConfig().deep), (True, True))

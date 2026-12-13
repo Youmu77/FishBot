@@ -174,7 +174,7 @@ def test_rule_defaults_are_not_frozen():
     **这是这个文件里最值钱的一条。** Python 的默认参数在**定义时**求值，
     所以 `def score_option(o, weights=DEFAULT_WEIGHTS)` 那个 `DEFAULT_WEIGHTS`
     是一份快照——座位级 `configure` 之后它还在用旧的，配置静默失效，而且
-    不会报错。9.125 那个 `_yaku_progress` 吞 `cfg` 的 bug 就是同一类。
+    不会报错。0.9.125 那个 `_yaku_progress` 吞 `cfg` 的 bug 就是同一类。
     """
     print("\n【rule 的默认参数现取 current()，不是冻结快照】")
     o = SimpleNamespace(tile=0, shanten=0, effective=10.0, is_drawn=False,

@@ -197,7 +197,7 @@ def test_scoring():
 def test_pure_eff():
     print("\n【is_pure_eff：表全 0 才算纯牌效】")
     #: `menzu=0.0` 显式写：它默认 1.8285，是 2026-12-12 才补进 `is_pure_eff`
-    #: 的第三项（9.203 第 1 条）。少写它，「全零」其实不纯。
+    #: 的第三项（0.9.203 第 1 条）。少写它，「全零」其实不纯。
     #: `shanten` / `shanten_std` / `pool_k` 同理（2026-12-13）——前两项默认
     #: 2.0 / 0.3，漏写会让「全零」当场变不纯。
     zero = dict(eff=1.0, tsumogiri=0.0, dora=0.0, red=0.0, safety=0.0,
@@ -217,7 +217,7 @@ def test_pure_eff():
           Weights(eff=1.0, tsumogiri=0.0, dora=0.0, red=0.0, safety=3.0,
                   menzu=0.0, kind=(0.0,) * N_KINDS,
                   kind_n=(0.0,) * N_GAPS).is_pure_eff(), False)
-    #: 9.203 第 1 条：`menzu` / `value` / `keep` 原来漏在 `is_pure_eff` 外面。
+    #: 0.9.203 第 1 条：`menzu` / `value` / `keep` 原来漏在 `is_pure_eff` 外面。
     check("menzu 非 0 → 不纯",
           Weights(**{**zero, "menzu": 1.8285}).is_pure_eff(), False)
     check("value 非 0 → 不纯",

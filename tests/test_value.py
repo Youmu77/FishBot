@@ -134,7 +134,7 @@ def main() -> int:
     check("关掉时一向听恒 0", hand_value(g, iishan, 4, 40, off), 0.0)
 
     #: **`deep=False` 必须显式写。** 2026-12-10 23:4x 起 `ValueConfig` 默认就是
-    #: `deep=True`（9.141 落 depth 1），`ValueConfig(enabled=True)` 已经是 depth 1
+    #: `deep=True`（0.9.141 落 depth 1），`ValueConfig(enabled=True)` 已经是 depth 1
     #: 了，下面那条「`deep` 关 → 0」会直接失败。
     on = ValueConfig(enabled=True, deep=False)
     check("听牌 → 走 tenpai_value",

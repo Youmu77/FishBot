@@ -3,7 +3,7 @@
 ## 为什么有这个模块（2026-12-10 23:3x）
 
 `baseline.py --set` 和 `quad.py` 各写了一遍「字段名 → 哪个 dataclass」的
-`if/elif` 链。两份迟早不同步：9.139 给 `quad` 加了 `winrate_names`，`baseline`
+`if/elif` 链。两份迟早不同步：0.9.139 给 `quad` 加了 `winrate_names`，`baseline`
 那边忘了，于是 `discard_w` 只能在同一批里扫、没法回 `baseline` 单点复核。
 
 `tools/check/audit_knobs.py` 数出来的规模：9 个配置类、185 个字段，其中

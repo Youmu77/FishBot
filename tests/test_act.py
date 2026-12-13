@@ -477,7 +477,7 @@ def main() -> int:
     _chiitoi = ["1m", "1m", "3m", "3m", "5m", "5m", "7m", "7m", "2p", "2p", "4s", "4s", "9s"]
     _on = _meld.MeldConfig(lost_han_shape=True)
     check("已副露 → 0（再鸣一次不会再降番）", lost_han_of(_honi, menzen=False), 0.0)
-    check("默认关：门清只算立直那 1 番（形状折算没给数据支持，见 9.49）",
+    check("默认关：门清只算立直那 1 番（形状折算没给数据支持，见 0.9.49）",
           lost_han_of(_honi), 1.0)
     check("打开开关 → 混一色按形状折算",
           lost_han_of(_honi, cfg=_on) > lost_han_of(_plain, cfg=_on) + 1.0, True)
@@ -488,7 +488,7 @@ def main() -> int:
     check("门清至少含立直那 1 番", lost_han_of(_plain, cfg=_on) >= 1.0, True)
 
     print("\n== open_han：鸣掉之后还剩几番（`lost_han` 的另一半）==")
-    # 2026-12-09 01:2x 接进来（`开发记录.md` 9.50）。人类回归里 β(open_han) = +0.989
+    # 2026-12-09 01:2x 接进来（`开发记录.md` 0.9.50）。人类回归里 β(open_han) = +0.989
     # 是唯一成立的那个方向；β(lost_han) = +0.100 说明「丢番」那一侧没有成本效应。
     #
     # **和 `lost_han` 的开关是分开的**：`lost_han_shape` 管的是「丢番要不要按形状
@@ -741,7 +741,7 @@ def main() -> int:
                       "consumed": ["5s", "5s", "5s"]}])
     check("无役抢杠：已振听 → 不报", a6["type"], "none")
 
-    # ── 鸣完听牌但无役：不许鸣（2026-12-12 19:37，9.215） ──
+    # ── 鸣完听牌但无役：不许鸣（2026-12-12 19:37，0.9.215） ──
     print("\n== 鸣完听牌但所有和牌张都无役 ==")
     import mjbot.meld as _meld
 

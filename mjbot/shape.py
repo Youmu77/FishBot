@@ -297,7 +297,7 @@ def standard_shanten(c: list[int], need: int = 4) -> int:
     2026-12-12 新增。`shanten()` 是三条路线的合并口径
     （`min(标准型, 七对子, 国士)`）；形态层需要分开——七对子那条路线的价值
     由 `PotentialConfig.chiitoi` 单独承担，`struct.structure_score` 只看面子手。
-    两条路分开定价，免得同一批对子在两处各记一次（见 `开发记录.md` 9.178）。
+    两条路分开定价，免得同一批对子在两处各记一次（见 `开发记录.md` 0.9.178）。
 
     和 `shanten()` 的关系：
 

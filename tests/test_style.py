@@ -206,7 +206,7 @@ def test_wiring():
     from mjbot import act, rule, value
     from mjbot.planner import OPEN_PLAN
 
-    #: **value 层要临时关掉**（2026-12-10 23:4x，9.141）。它落默认之后
+    #: **value 层要临时关掉**（2026-12-10 23:4x，0.9.141）。它落默认之后
     #: `_plan_weights` 会把 `Weights.value` 自动填成 3.0，`_plan_weights` 就
     #: 不再等于 `DEFAULT_WEIGHTS` 了。那个副作用归 value 层，不归 style。
     value.configure(cfg=value.ValueConfig(enabled=False))

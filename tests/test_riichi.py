@@ -386,7 +386,7 @@ def main() -> int:
     check("负表值让判据转向立直", _okp, True)
     check("负权重被忽略（等于只关这一项）", _okn, _ok0)
 
-    print("\n`_stress`：场况危险度（复用 `meld` 9.67 那一套，立直恒 0.85）")
+    print("\n`_stress`：场况危险度（复用 `meld` 0.9.67 那一套，立直恒 0.85）")
     _base = dict(me=0, oya=0, turn=0, hand=list(_TWO_SIDED),
                  melds=[[], [], [], []], river=[[], [], [], []],
                  riichi=[False] * 4, dora_markers=[])

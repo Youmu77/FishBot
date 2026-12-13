@@ -10,7 +10,7 @@
   立直根本没成立，立直棒也不用交。用 `reach` 当标记会把这批算进「立直后放铳」。
 * 一局里可能有多个立直（不同座位），每个各记一次。
 * `hora.target == hora.actor` 是自摸；否则 `target` 是放铳者（mjai 的 `hora`
-  没有 `tsumo` 字段，见 `开发记录.md` 9.90）。
+  没有 `tsumo` 字段，见 `开发记录.md` 0.9.90）。
 """
 from __future__ import annotations
 

@@ -204,7 +204,7 @@ def _route_breakdown(ctx, cfg) -> str:
         parts.append(f"decay^{ctx.turn}={cfg.route_decay_per_turn ** max(0, ctx.turn):.3f}")
     #: 系数 0 时这一项恒等（`meld.route_cost` 里也是乘 1），不打——2026-12-11 起
     #: 默认就是 0，打 `(1+1.00×0.00)` 会让人以为它还在参与。那份成本已经并进
-    #: `by_count[0] = 2.7`（原 2.0 × 1.35），见 `开发记录.md` 9.164。
+    #: `by_count[0] = 2.7`（原 2.0 × 1.35），见 `开发记录.md` 0.9.164。
     if cfg.route_cost_han_weight:
         parts.append(f"(1+{ctx.lost_han:.2f}×{cfg.route_cost_han_weight})")
     if cfg.open_han_weight and ctx.open_han > 0:
