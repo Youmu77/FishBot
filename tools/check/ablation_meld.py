@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """副露三维的消融：leave-one-out，每个种子坐遍四个座位。
 
-    python tools/tune/ablation_meld.py 200
+    python tools/check/ablation_meld.py 200
 
 ## 为什么是 leave-one-out，不是「只留一维」
 

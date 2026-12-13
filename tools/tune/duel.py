@@ -13,7 +13,8 @@
 
 ## 为什么不用轮空那套
 
-`lineup_practice.py` 是「N 选 4 轮空」，每个配置的「相对 2.5」混着**桌上坐的是谁**。
+已退役的 `lineup_practice.py` 是「N 选 4 轮空」，每个配置的「相对 2.5」混着
+**桌上坐的是谁**。
 上一轮 A 和现役的差，5 配置下 0.44（t=−3.1/+4.3），6 配置下 0.17（t=−1.2/+1.3），
 同样 400 半庄——差的全是对手组成。
 
@@ -31,7 +32,7 @@ X 占 0/2、Y 占 1/3（**恒为对家，全程不换**），同一个种子跑*
 抵消**，配对差只剩配置本身的差——和 `quad.py --group 4` 是同一个思想。
 
 **为什么对家而不是相邻**：对家布局局内对称（X 的上家是 Y 的下家，互为镜像），
-且与 2v2-r（`duel_gain` / `duel_value` / `duel_yaku`）同一结构。相邻布局
+且与 2v2-r（`duel_gain` / `duel_value`）同一结构。相邻布局
 （X 坐 0/1，互为上下家）是另一种牌局结构，**历史 2v2 数字因此作废**（9.143）。
 
 **配对单位是种子，不是半庄**：`600` 半庄 = 300 个种子 × 2 场，t 的分母是 300。
@@ -49,7 +50,7 @@ X 占 0/2、Y 占 1/3（**恒为对家，全程不换**），同一个种子跑*
 座位局，同一半庄里九个小局高度相关，当独立样本会把 t 抬得虚高。判 X 和 Y 谁强，
 只认 `t`（**每种子一个观测，n = 种子数 = 半庄数 / 2**）和半庄级的顺位分布。
 
-配置名从 `lineup_practice.CONFIGS` 里取，另外内置档位名：`all` / `meld-only` /
+配置名从下面的 `CONFIGS` 里取，另外内置档位名：`all` / `meld-only` /
 `off` 与 `baseline.py` 的三档逐字对齐（同一套开关，两边的数字能放一起看），
 `off+plan` 只多开 `planner` 一个。所以
 
@@ -84,7 +85,9 @@ import statistics
 import time
 from collections import Counter
 
-from lineup_practice import CONFIGS
+from mjbot.meld import MeldConfig
+from mjbot.scope import ScopeConfig
+from mjbot.style import StyleConfig
 from reward import RANK_PTS  # noqa: E402  （tools/game，顺位分和 baseline.py 共用一份）
 
 
@@ -118,6 +121,45 @@ from reward import RANK_PTS  # noqa: E402  （tools/game，顺位分和 baseline
 #: 「回代码默认」——9.141 把 `ValueConfig` 默认翻成开后，`duel.py` 的 `off`
 #: 档**实际带着 value depth 1**，和 `baseline.py 150 off`（显式关）不是同一个
 #: 配置。现在显式给：`off` / `meld-only` / `off+plan` 关，其余开。
+#: 原 `lineup_practice.py` 的陪练阵容（2026-12-14 该脚本退役，配置表迁到这里，
+#: 供 `_cfg` 按名字取用；原来的 `lineup()` 轮空逻辑随脚本一起删了）。
+_A_MELD = MeldConfig(enabled=False, allow_chi=False, pon_requires_yakuhai=True)
+_A_SCOPE = ScopeConfig(enabled=True, enter_shanten_above=1,
+                       danger_cap_defend=0.0, step_out=0.0)
+_OFF_STYLE = StyleConfig(enabled=False)
+
+CONFIGS: list[tuple[str, tuple]] = [
+    ("A 基准", (_A_MELD, _A_SCOPE, _OFF_STYLE)),
+    ("B 全攻", (_A_MELD, ScopeConfig(enabled=False), _OFF_STYLE)),
+    ("C 早守", (_A_MELD, ScopeConfig(enabled=True, enter_shanten_above=1,
+                                     enter_river_above=58,
+                                     danger_cap_defend=0.0, step_out=0.0), _OFF_STYLE)),
+    ("D 断幺", (_A_MELD, _A_SCOPE, StyleConfig(enabled=True, mode="tanyao"))),
+    ("E 混一色", (_A_MELD, _A_SCOPE, StyleConfig(enabled=True, mode="honitsu"))),
+    ("现役", (MeldConfig(enabled=True), ScopeConfig(enabled=False), _OFF_STYLE)),
+    # 下面两个是「现役的调参后版本」，各按一条已有结论改一处：
+    #   - 形态：leave-one-out 没测，但 A 那套形态限制是唯一显著的正面因素
+    #   - 速度：leave-one-out 里去掉 `speed_weight` 顺位好 0.169（t=−4.2）
+    ("现役+形态", (MeldConfig(enabled=True, allow_chi=False,
+                              pon_requires_yakuhai=True),
+                   ScopeConfig(enabled=False), _OFF_STYLE)),
+    ("现役-速度", (MeldConfig(enabled=True, speed_weight=0.0),
+                   ScopeConfig(enabled=False), _OFF_STYLE)),
+    # 阈值扫描：`V >= meld_threshold` 才鸣，抬门槛是唯一能**连续**调节鸣牌量的旋钮。
+    # 默认 0 等于没有刹车，实测鸣到 4.94 次/场。
+    ("现役+阈值2", (MeldConfig(enabled=True, meld_threshold=2.0),
+                    ScopeConfig(enabled=False), _OFF_STYLE)),
+    ("现役+阈值4", (MeldConfig(enabled=True, meld_threshold=4.0),
+                    ScopeConfig(enabled=False), _OFF_STYLE)),
+    ("现役+阈值6", (MeldConfig(enabled=True, meld_threshold=6.0),
+                    ScopeConfig(enabled=False), _OFF_STYLE)),
+    # A 自己的两条规矩，各放松一条，看哪条是过头的。
+    ("A 出守", (_A_MELD, ScopeConfig(enabled=True, enter_shanten_above=1,
+                                     danger_cap_defend=0.0), _OFF_STYLE)),
+    ("A 碰对子", (MeldConfig(enabled=False, allow_chi=False,
+                             pon_requires_yakuhai=False), _A_SCOPE, _OFF_STYLE)),
+]
+
 _TIER_LAYERS = {
     "all": (True, True, True, True, True, True),
     "meld-only": (True, False, False, False, False, False),
@@ -128,11 +170,21 @@ _TIER_LAYERS = {
     "all-notsumo": (True, True, True, True, True, True),
 }
 
+#: 役种梯度两档（2026-12-14 从退役的 `duel_yaku.py` 并进来）：
+#: `yaku-grad` = 乘性阻力版，`yaku-old` = 老门禁版。只换 `potential` 一格，
+#: 其余与 `all` 逐字一致（`tsumo_share` 用代码默认 0.4733）。
+#: **与 9.124 那批 `duel_yaku` 数字不可直接比**——那时它显式 `tsumo_share=0.0`。
+_YAKU_TIERS = {"yaku-grad": True, "yaku-old": False}
+
 
 def _cfg(name: str):
     for n, c in CONFIGS:
         if n == name:
             return c
+    if name in _YAKU_TIERS:
+        from mjbot.potential import PotentialConfig
+        base = _cfg("all")
+        return base[:4] + (PotentialConfig(yaku_grad=_YAKU_TIERS[name], scale=1.0),) + base[5:]
     if name in _TIER_LAYERS:
         from mjbot.meld import MeldConfig
         from mjbot.planner import PlanConfig
@@ -171,13 +223,13 @@ def _cfg(name: str):
                 None, WinRateConfig(enabled=w), PlanConfig(enabled=pl),
                 None, ValueConfig(enabled=v, deep=v))
     raise SystemExit(f"没有配置 {name!r}。可选：{[n for n, _ in CONFIGS]}"
-                     f" + {list(_TIER_LAYERS)}")
+                     f" + {list(_TIER_LAYERS)} + {list(_YAKU_TIERS)}")
 
 
 #: 顺位分，一位到四位。**2026-12-09 用户定**：一位 65、二位 15、三位 −25、四位 −55。
 #:
 #: 顺位分搬到 `tools/game/reward.py` 了（2026-12-11）——`baseline.py` 和
-#: `duel_yaku.py` 用的是同一份，别再各自抄一遍。含义（点数等价、间距 50/40/30、
+#: 役种两档（`yaku-grad` / `yaku-old`）也用同一份。含义（点数等价、间距 50/40/30、
 #: 四家和为 0）连同原来那段说明一起搬过去了，见那个模块的 docstring。
 
 

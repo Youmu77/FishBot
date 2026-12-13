@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A/B：同一批 seed，两种配置各跑一遍，比**对局结果**而不是日志。
 
-    python tools/tune/ab_test.py 200          200 场 × 2 组
-    python tools/tune/ab_test.py 200 20       200 场，20 并发
-    python tools/tune/ab_test.py 200 --exit-need 3   顺带把场况阈值钉成 3
+    python tools/check/ab_test.py 200          200 场 × 2 组
+    python tools/check/ab_test.py 200 20       200 场，20 并发
+    python tools/check/ab_test.py 200 --exit-need 3   顺带把场况阈值钉成 3
 
 ## 为什么不能只看日志
 

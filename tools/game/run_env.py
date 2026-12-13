@@ -483,7 +483,7 @@ class BotSeat:
 #: **2026-12-11：这是一个「不重叠硬下限」常量，不是实验默认步长。** 新实验
 #: 取种子走 `tools/check/seeds.py` 的 `random_seeds()`（1,000~999,999 的随机
 #: 质数）或 `spread_seeds()`（`-r` 随机间距）。100 只留给还没迁移的老工具
-#: （`cross` / `lineup_practice` / `sweep_meld_duel` 等）和显式 `--step` 用。
+#: （`cross` / `sweep_meld_duel` 等）和显式 `--step` 用。
 SEED_STRIDE = 100
 
 

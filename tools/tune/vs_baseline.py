@@ -8,8 +8,8 @@
 ## 和 2v2（`duel.py`）的区别
 
 `duel.py` 是 X 两席对 Y 两席——**你自己的 bot 占了一半桌子**。想让某一版
-「一个人打三个自己」，就得有 1v3。`lineup_practice.py` 也不是：它是 5 个陪练
-配置轮空，现役只是其中一格。
+「一个人打三个自己」，就得有 1v3。已退役的 `lineup_practice.py` 也不是：
+它是 5 个陪练配置轮空，现役只是其中一格。
 
 ## 座位怎么轮
 
@@ -131,7 +131,7 @@ def main() -> int:
         print("用法：python tools/tune/vs_baseline.py <半庄数> <被测配置> "
               "[--baseline all] [--seed 10800] [--dump path]")
         print("配置名：all / meld-only / off / off+plan "
-              "或 lineup_practice.CONFIGS 里的名字")
+              "或 duel.CONFIGS 里的名字")
         return 2
     n = int(rest[0])
     my_name = rest[1]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """**横评网格**：一个基准配置 + 一组候选，全部和基准做种子级配对。
 
-    python tools/tune/grid_ab.py --n 200 \\
+    python tools/check/grid_ab.py --n 200 \\
         --grid "potential_up_scale=0.0,0.2,0.6,1.0" \\
         --grid "potential_down_scale=1.0,1.2,1.5,2.0"
 
