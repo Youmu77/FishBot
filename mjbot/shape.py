@@ -50,8 +50,13 @@ def _meld_search(c: list[int], i: int, melds: int, need: int) -> bool:
     return False
 
 
-def _standard_win(c: list[int], need: int) -> bool:
-    """4 面子 1 雀头（去掉副露的 need 之后）。"""
+def _standard_win_dfs(c: list[int], need: int) -> bool:
+    """老实现：整手 DFS，留着给对拍用（`_tmp_win_check.py`）。
+
+    **不要删。** 块拆分版（`_standard_win`）的正确性全靠它当参照——这层是
+    纯组合、穷举可验，但重构一次就可能漏掉「字牌没有顺子」「need 来自副露」
+    这类边角，留着能一句话对拍。
+    """
     for p in range(34):
         if c[p] >= 2:
             c[p] -= 2
@@ -60,6 +65,100 @@ def _standard_win(c: list[int], need: int) -> bool:
             if ok:
                 return True
     return False
+
+
+# ── 标准型和牌：按花色拆块（2026-12-14）─────────────────────────────
+#
+# 标准型的面子不跨花色，所以「need 个面子 + 1 个雀头」可以拆成四块独立判断：
+# 每块给出两个位掩码（能拆成 k 个面子：不带雀头 / 带雀头），跨块用一个 4 位
+# DP 合并。原来是对整手跑 DFS——`_winning_cached` 每次要问 34 张，每张都把
+# 整手重拆一遍。
+#
+# 块内结果按「9 格计数 tuple」缓存：`winning_tiles` 的 34 次里只有一张牌变，
+# 其余 33 次直接命中。
+
+#: (起点, 终点, 有没有顺子)。字牌块没有顺子——顺子只在数牌内成立。
+_SUIT_BLOCKS = ((0, 9, True), (9, 18, True), (18, 27, True), (27, 34, False))
+_BLOCK_RANGES = tuple((lo, hi) for lo, hi, _ in _SUIT_BLOCKS)
+_BLOCK_RUNS = tuple(r for _, _, r in _SUIT_BLOCKS)
+#: 每张牌属于哪一块（0 万 / 1 筒 / 2 索 / 3 字）。
+_BLOCK_OF = tuple(0 if i < 9 else 1 if i < 18 else 2 if i < 27 else 3
+                  for i in range(34))
+
+
+@lru_cache(maxsize=1 << 15)
+def _suit_win(key: tuple[int, ...], has_runs: bool) -> tuple[int, int]:
+    """一块牌能拆成的 (无雀头面子数位掩码, 带雀头面子数位掩码)。
+
+    bit k = 这块能拆成 k 个面子。两块掩码分开，是因为雀头全局只有一个，
+    合并时才知道该不该用。
+    """
+    n = len(key)
+    c = list(key)
+
+    def walk(i: int, melds: int, acc: list[int]) -> None:
+        while i < n and c[i] == 0:
+            i += 1
+        if i == n:
+            acc[0] |= 1 << melds
+            return
+        if c[i] >= 3:
+            c[i] -= 3
+            walk(i, melds + 1, acc)
+            c[i] += 3
+        if has_runs and i <= n - 3 and c[i + 1] and c[i + 2]:
+            c[i] -= 1
+            c[i + 1] -= 1
+            c[i + 2] -= 1
+            walk(i, melds + 1, acc)
+            c[i] += 1
+            c[i + 1] += 1
+            c[i + 2] += 1
+
+    a = [0]
+    walk(0, 0, a)
+    no_pair = a[0]
+    with_pair = 0
+    for j in range(n):
+        if c[j] >= 2:
+            c[j] -= 2
+            b = [0]
+            walk(0, 0, b)
+            c[j] += 2
+            with_pair |= b[0]
+    return no_pair, with_pair
+
+
+def _combine(a: int, b: int, m_np: int, m_p: int) -> tuple[int, int]:
+    """把一块的掩码并进累计：`a` = 还没用雀头，`b` = 已经用掉。"""
+    na = nb = 0
+    for k in range(5):
+        if (m_np >> k) & 1:
+            na |= a << k
+            nb |= b << k
+        if (m_p >> k) & 1:
+            nb |= a << k
+    return na, nb
+
+
+def _standard_win(c: list[int], need: int) -> bool:
+    """4 面子 1 雀头（去掉副露的 need 之后）。块拆分版，等价于 `_standard_win_dfs`。"""
+    a, b = 1, 0          # a: 还没用雀头；b: 已经用掉雀头。bit k = 凑到 k 个面子
+    for lo, hi, has_runs in _SUIT_BLOCKS:
+        m_np, m_p = _suit_win(tuple(c[lo:hi]), has_runs)
+        na = nb = 0
+        for k in range(5):
+            if (m_np >> k) & 1:
+                na |= a << k
+                nb |= b << k
+            if (m_p >> k) & 1:
+                nb |= a << k
+        a, b = na, nb
+    #: **只看 `b`。** `a` 是「凑够面子但没用雀头」——标准型和牌必须要一个雀头，
+    #: `a` 那边的到达不能算数。张数不足 3*need+2 的输入（单花色随机手牌、
+    #: `_shanten_cached` 的中间态）会出现「正好 need 个面子没雀头」，只查 `a`
+    #: 会把它判成和牌——`test_table.py` 的 12 处不一致就是这么来的。
+    return bool((b >> need) & 1)
 
 
 def _chiitoi_win(c: list[int]) -> bool:
@@ -111,8 +210,8 @@ def is_win(c: list[int], need: int = 4) -> bool:
 
 
 @lru_cache(maxsize=1 << 18)
-def _winning_cached(key: tuple[int, ...], need: int) -> tuple[int, ...]:
-    """`winning_tiles` 的记忆化本体。**决策层要反复问同一批手牌**，不缓存跑不动
+def _winning_cached_dfs(key: tuple[int, ...], need: int) -> tuple[int, ...]:
+    """老的整手 DFS 版，**只留作对拍参照**（`_tmp_win_check.py`）。原说明：
     ——一次 34 种牌各判一遍和牌形，单次 1~3 ms，`value` 那一层一个决策点要问
     几十次。听牌形的重复率很高（同一手牌在「摸到 A」和「摸到 B」的两条支路里
     都会出现），命中率不会差。
@@ -140,8 +239,59 @@ def _winning_cached(key: tuple[int, ...], need: int) -> tuple[int, ...]:
             out.append(i)
         elif can_chiitoi and _chiitoi_win(c):
             out.append(i)
-        elif _standard_win(c, need):
+        elif _standard_win_dfs(c, need):
             out.append(i)
+        c[i] -= 1
+    return tuple(out)
+
+
+@lru_cache(maxsize=1 << 18)
+def _winning_cached(key: tuple[int, ...], need: int) -> tuple[int, ...]:
+    """`winning_tiles` 的记忆化本体（**块增量版**，2026-12-14）。
+
+    和老版（`_winning_cached_dfs`）算的是同一件事，区别只在「怎么判一张」：
+    老版每张都把整手 14 张重拆一遍；这里先把四块（万/筒/索/字）拆好，
+    `rest[j]` 存「除第 j 块之外三块」的合并结果——34 张里每张只改一块，
+    于是每张只重算那一块，再和 `rest[j]` 拼一次。
+
+    块内结果由 `_suit_win` 缓存（`winning_tiles` 的 34 次里只变一块，命中率
+    实测 99.85%）。国士 / 七对子仍走下面那两段预判，不走标准型。
+    """
+    c = list(key)
+    can_kokushi = need == 4 and not any(
+        c[i] for i in range(34) if i not in YAOCHU)
+    can_chiitoi = need == 4 and sum(1 for v in c if v) >= 7
+
+    #: 基线四块的掩码 + `rest[j]`（除 j 外三块合并）。每张只动一块，所以
+    #: 这四组预计算足够，不必每张重算四块。
+    base = [_suit_win(tuple(c[lo:hi]), runs)
+            for (lo, hi), runs in zip(_BLOCK_RANGES, _BLOCK_RUNS)]
+    rest = []
+    for j in range(4):
+        a, b = 1, 0
+        for t in range(4):
+            if t != j:
+                a, b = _combine(a, b, *base[t])
+        rest.append((a, b))
+
+    out = []
+    for i in range(34):
+        if c[i] >= 4:
+            # 四张都在自己手上，第五张不存在
+            continue
+        c[i] += 1
+        if can_kokushi and _kokushi_win(c):
+            out.append(i)
+        elif can_chiitoi and _chiitoi_win(c):
+            out.append(i)
+        else:
+            j = _BLOCK_OF[i]
+            lo, hi = _BLOCK_RANGES[j]
+            m_np, m_p = _suit_win(tuple(c[lo:hi]), _BLOCK_RUNS[j])
+            a, b = _combine(*rest[j], m_np, m_p)
+            #: 同 `_standard_win`：只认「已经有雀头」那一侧（`b`）。
+            if (b >> need) & 1:
+                out.append(i)
         c[i] -= 1
     return tuple(out)
 

@@ -121,6 +121,32 @@ def main() -> int:
     check("四张 1m 时听牌张里没有 1m",
           T("1m") in winning_tiles(h4), False)
 
+    print("\n== 块拆分 vs 整手 DFS（2026-12-14） ==")
+    #: 块拆分版（`_standard_win` / `_winning_cached`）是等价重写，必须和整手 DFS
+    #: 版逐一相同。**边界必须进这里**：实战样本全是 13/14 张，抓不到「张数不足时
+    #: 把『正好 need 个面子、没雀头』判成和牌」那个 bug——它是在 `test_table.py`
+    #: 的 86,663 手穷举里露出来的（12 处）。所以 k 覆盖 2~14 张、need 覆盖 1~4。
+    import random as _random
+
+    from mjbot.shape import (_standard_win, _standard_win_dfs,
+                             _winning_cached, _winning_cached_dfs)
+
+    _rng = _random.Random(20261214)
+    _deck = [t for t in range(34) for _ in range(4)]
+    _bad = 0
+    for _ in range(20000):
+        _rng.shuffle(_deck)
+        _k = _rng.choice([2, 4, 7, 10, 11, 12, 13, 14])
+        _c = [0] * 34
+        for _t in _deck[:_k]:
+            _c[_t] += 1
+        _need = _rng.choice([1, 2, 3, 4])
+        if _standard_win(list(_c), _need) != _standard_win_dfs(list(_c), _need):
+            _bad += 1
+        if _winning_cached(tuple(_c), _need) != _winning_cached_dfs(tuple(_c), _need):
+            _bad += 1
+    check("20,000 手（含张数不足）两个实现逐一相同", _bad, 0)
+
     print(f"\n{ok} 通过，{fail} 失败")
     return 1 if fail else 0
 
