@@ -2,8 +2,7 @@
 """被测配置**一个人**，对三个当前版本（默认 `all`）的 bot。
 
     python tools/tune/baseline.py 400 all              # 当前版本 vs 三个自己
-    python tools/tune/baseline.py 400 off+plan          # 关掉全部层，看要付多少
-    python tools/tune/baseline.py 400 off --baseline all
+    python tools/tune/baseline.py 400 meld-only         # 只留副露，看其它层值多少
 
 ## 和 2v2（`duel.py`）的区别
 
@@ -130,7 +129,7 @@ def main() -> int:
     if len(rest) < 2:
         print("用法：python tools/tune/baseline.py <半庄数> <被测配置> "
               "[--baseline all] [--seed 10800] [--dump path]")
-        print("配置名：all / meld-only / off / off+plan "
+        print("配置名：all / meld-only "
               "或 duel.CONFIGS 里的名字")
         return 2
     n = int(rest[0])

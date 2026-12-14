@@ -50,11 +50,13 @@ X 占 0/2、Y 占 1/3（**恒为对家，全程不换**），同一个种子跑*
 座位局，同一半庄里九个小局高度相关，当独立样本会把 t 抬得虚高。判 X 和 Y 谁强，
 只认 `t`（**每种子一个观测，n = 种子数 = 半庄数 / 2**）和半庄级的顺位分布。
 
-配置名从下面的 `CONFIGS` 里取，另外内置档位名：`all` / `meld-only` /
-`off` 与 `simple.py` 的三档逐字对齐（同一套开关，两边的数字能放一起看），
-`off+plan` 只多开 `planner` 一个。所以
+配置名从下面的 `CONFIGS` 里取，另外内置档位名 `all` / `meld-only`，
+与 `simple.py` 的档位逐字对齐（同一套开关，两边的数字能放一起看）。所以
 
-    python tools/tune/duel.py 400 all off        # 全开 vs 全关
+    python tools/tune/duel.py 400 all meld-only   # 全开 vs 只留副露
+
+**`off` / `off+plan` 2026-12-14 已删**（0.9.231）：全关档在 `Weights.shanten`
+改成可交易分数后流局率 55%（0.9.228 实测），不再是对照用的干净基线。
 
 **`all+plan` / `all-noplan` / `all+tsumo` 三个名字 2026-12-11 全删。** `all` 自己
 就含 planner 和 value，`all+plan` 只是别名、留着让人以为还差一层；`all-noplan` 是
@@ -163,8 +165,6 @@ CONFIGS: list[tuple[str, tuple]] = [
 _TIER_LAYERS = {
     "all": (True, True, True, True, True, True),
     "meld-only": (True, False, False, False, False, False),
-    "off": (False, False, False, False, False, False),
-    "off+plan": (False, False, False, False, True, False),
     #: A/B 专用：和 `all` 只差 `tsumo_share` 一个数——**planner 必须跟着一起开**，
     #: 否则「`all` vs `all-notsumo`」的差里会混进 planner 的贡献。
     "all-notsumo": (True, True, True, True, True, True),

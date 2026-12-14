@@ -1659,24 +1659,6 @@ def _is_yakuhai(state, me: int, t: int) -> bool:
     return False
 
 
-#: 鸣牌门槛（粗调，2026-12-06 标定）。
-#:
-#: 数据来自 200 份真牌谱的 66725 个「别人打牌」位置，见 `tune-meld.md`：
-#:
-#:     人类在门清时只有 20% 会鸣，已副露时 43%
-#:     「鸣完向听降一档」这一条，人类只用了 13-38%
-#:
-#: 所以「向听降就鸣」太松（误报 73.6%），得加第二个维度。门清资本是数据里
-#: 区分度最大的那个，也正好是设计稿第五节的 `route_cost`：第一次鸣牌最贵。
-#:
-#: **这是粗调，不是最优。** 真判据应该问「鸣完这手牌值多少分」，那要役种和
-#: 打点接进决策（第 5 步之后）。现在只能拿向听和门清资本凑一个近似，
-#: 所以这里三个数都留成模块级常量，接估值函数时整个换掉。
-MELD_MIN_DROP_OPEN = 1      #: 已副露：降一向听就鸣
-MELD_MIN_DROP_CLOSED = 2    #: 门清：要降两向听
-MELD_ALLOW_TENPAI = True    #: 鸣完直接听牌，不管原来离多远都鸣
-
-
 @dataclass
 class _MeldTry:
     """一次鸣牌判定要用的共享量。
@@ -1710,7 +1692,6 @@ class _MeldTry:
     n_dora: int
     eff_before: int
     level: float                #: 攻守档位
-    use_v: bool                 #: 走分数判据（MeldConfig.enabled）还是老整数门槛
     #: 这张牌是谁打的。破一发要它——「这一张是不是那家的立直宣言牌」得对得上人。
     target: int = -1
 
@@ -2103,11 +2084,11 @@ def _meld_accept(t: "_MeldTry", kind: str, win_tile: int, after_counts,
     10 张算：原来先按 11 张估一个，等真鸣了再另外挑一张打，两处不是同一张时
     那个估算就不成立了——而且会系统性偏高（估的时候总按最优那张算）。
 
-    `use_v` 时交给 `meld.should_meld`：
+    判据交给 `meld.should_meld`：
         V = Δspeed×w + Δpoints×w + Δsafety×w − route_cost − defend_penalty×档位
 
-    **不保留 `MELD_ALLOW_TENPAI` 的例外**——那是老门槛的补丁，留着就分不清
-    效果是 V 带来的还是例外带来的。
+    **老整数门槛已删**（`MELD_MIN_DROP_*` / `MELD_ALLOW_TENPAI`，0.9.231）：
+    它只服务 `MeldConfig.enabled=False` 的对照档，而那个档位已经不是干净基线。
     """
     if _meld_shape_blocked(t, kind, win_tile):
         return False, None
@@ -2132,10 +2113,9 @@ def _meld_accept(t: "_MeldTry", kind: str, win_tile: int, after_counts,
             hand=_tiles_of(after_counts), drawn=None, drawn_red=False)
         state_after.melds[t.me] = melds_new
 
-    # 打点那一层**跟着 `use_v` 走**：V 关着时连「打哪张」都要保持老行为，
-    # 不然默认基线会被这里悄悄改掉，「每一层能单独关掉做对照」就破了。
-    points_of = (lambda tile: _meld_points_of(t, after_counts, melds_new, tile)) \
-        if t.use_v else None
+    # 打点那一层。老版在 `use_v=False` 时避开它，只为保持老行为；老门槛删掉之后
+    # 只剩这一条路，直接给。
+    points_of = lambda tile: _meld_points_of(t, after_counts, melds_new, tile)
     choice = _post_meld_choice(
         after_counts, t.need - 1, t.seen, banned, points_of=points_of,
         state_after=state_after,
@@ -2145,12 +2125,6 @@ def _meld_accept(t: "_MeldTry", kind: str, win_tile: int, after_counts,
     if choice is None:
         return False, None
     discard, after, eff = choice
-
-    if not t.use_v:
-        if after == 0 and MELD_ALLOW_TENPAI:
-            return True, discard
-        need_drop = MELD_MIN_DROP_CLOSED if t.menzen else MELD_MIN_DROP_OPEN
-        return (t.before - after) >= need_drop, discard
 
     v, has_yaku = _meld_value(t, kind, win_tile, after_counts, discard, after,
                               eff, consumed)
@@ -2190,10 +2164,9 @@ def _meld_prepare(state, tile: int, counts) -> "_MeldTry | None":
     me = state.me or 0
     need = state.need
 
-    #: 走分数判据还是走老的整数门槛。**默认走老的**——`MeldConfig.enabled`
-    #: 是唯一开关，改了它行为才变，所以接线本身不改变现状（能安全对照的前提）。
+    #: 拿当前的副露配置。`MeldConfig.enabled=False` 时 `should_meld` 直接返回
+    #: 「不鸣」——这就是「把副露层整个关掉」的 A/B 手段。
     mcfg = meld.current()
-    use_v = mcfg.enabled
 
     before = shanten(counts, need)
     #: **海底牌不能吃碰**（2026-12-10）。牌山摸空之后，最后那张打出来（河底）
@@ -2275,7 +2248,7 @@ def _meld_prepare(state, tile: int, counts) -> "_MeldTry | None":
     #: 只动有证据的那一维。
     _s = planner._gain(plan.speed, plan.gain_meld,
                        one_sided=plan.gain_meld_one_sided)
-    if use_v and (_s != 1.0 or plan.points != 1.0 or plan.safety != 1.0):
+    if _s != 1.0 or plan.points != 1.0 or plan.safety != 1.0:
         mcfg = replace(mcfg, situation_gain=mcfg.situation_gain * _s,
                        points_weight=mcfg.points_weight * plan.points,
                        safety_weight=mcfg.safety_weight * plan.safety)
@@ -2302,7 +2275,7 @@ def _meld_prepare(state, tile: int, counts) -> "_MeldTry | None":
         cfg=mcfg, plan=plan, before=before, menzen=menzen, base_pts=base_pts,
         base_han=base_han, dora_targets=dora_targets, n_dora=n_dora,
         eff_before=eff_before,
-        level=level, use_v=use_v,
+        level=level,
     )
 
 

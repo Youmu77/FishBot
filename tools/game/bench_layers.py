@@ -68,10 +68,8 @@ run_env.BotSeat.act = _timed_act
 #: (标签, `_cfg` 的档位名, 额外参数)。顺序按「少开 → 多开」排，
 #: 这样表的相邻两行之差就是那一层的**增量**成本。
 CORE = [
-    ("off", "off", {}),
     ("meld-only", "meld-only", {}),
     ("all", "all", {}),
-    ("off+plan", "off+plan", {}),
 ]
 EXTRA = [
     ("all（东风）", "all", {"game_mode": 1}),
@@ -88,15 +86,15 @@ def _tstat(a: list[float], b: list[float]) -> float:
 
 
 def _paired(n: int) -> int:
-    """交替配对：每轮 `off` → `all` 各一场，用同一颗种子。
+    """交替配对：每轮 `meld-only` → `all` 各一场，用同一颗种子。
 
-    分块跑（先 8 场 off、再 8 场 all）时同一档在两轮之间能差 46%，
+    分块跑（先 8 场 meld-only、再 8 场 all）时同一档在两轮之间能差 46%，
     比档间差还大——那是 CPU 频率和后台进程的漂移，不是层。交替之后漂移
     被平均到两端，配对差才干净。
     """
-    cfg_pair = (("off", _cfg("off")), ("all", _cfg("all")))
+    cfg_pair = (("meld-only", _cfg("meld-only")), ("all", _cfg("all")))
     rec: dict[str, list[tuple[float, int, float, int]]] = {k: [] for k, _ in cfg_pair}
-    print(f"交替配对 {n} 轮：每轮先 off 再 all，同一种子\n")
+    print(f"交替配对 {n} 轮：每轮先 meld-only 再 all，同一种子\n")
     for i in range(n):
         seed = 20000 + 100 * i
         for label, cfg in cfg_pair:
@@ -121,11 +119,11 @@ def _paired(n: int) -> int:
               f"{tim / max(dec, 1) * 1000:.2f} | "
               f"{tim / sum(x[0] for x in v):.0%} |")
 
-    aw = [x[0] for x in rec["off"]]
+    aw = [x[0] for x in rec["meld-only"]]
     bw = [x[0] for x in rec["all"]]
-    ad = [x[2] for x in rec["off"]]
+    ad = [x[2] for x in rec["meld-only"]]
     bd = [x[2] for x in rec["all"]]
-    print(f"\n配对差（all − off），{n} 轮：")
+    print(f"\n配对差（all − meld-only），{n} 轮：")
     print(f"  墙钟 {statistics.mean(bw) - statistics.mean(aw):+.2f} 秒/场  "
           f"（t {_tstat(aw, bw):+.2f}）")
     print(f"  act  {statistics.mean(bd) - statistics.mean(ad):+.2f} 秒/场  "
@@ -141,10 +139,10 @@ def main() -> int:
     full = "--full" in sys.argv
 
     #: 先热身一场并丢弃。**必须做**：不热身时最先跑的那一档会替后面所有档
-    #: 背冷启动（dict 分配、分支预测、正则缓存），实测 `off` 的每决策毫秒
+    #: 背冷启动（dict 分配、分支预测、正则缓存），实测 `meld-only` 的每决策毫秒
     #: 反而比 `all` 高 20%——那不是层便宜，是第一档贵。
     t_warm = time.perf_counter()
-    run_env.play_lineup(19900, {s: _cfg("off") for s in range(4)})
+    run_env.play_lineup(19900, {s: _cfg("meld-only") for s in range(4)})
     print(f"热身 {time.perf_counter() - t_warm:.1f} 秒（不计入）\n")
 
     cases = CORE + EXTRA if full else CORE
@@ -152,12 +150,12 @@ def main() -> int:
         #: 顺序敏感性的**对照**。如果倒过来跑就变成「后跑的快」，那说明
         #: 差异来自累积缓存（听牌/向听查表），不是层的成本——顺序无关才是层。
         cases = list(reversed(cases))
-        print("（顺序已倒过来：先跑 all，最后跑 off）\n")
+        print("（顺序已倒过来：先跑 all，最后跑 meld-only）\n")
 
     if "--paired" in sys.argv:
-        #: **交替配对**：每一轮里依次跑 off 和 all，用同一个种子。
+        #: **交替配对**：每一轮里依次跑 meld-only 和 all，用同一个种子。
         #:
-        #: 为什么非这样不可：分块跑（先跑完 8 场 off、再跑 8 场 all）时，
+        #: 为什么非这样不可：分块跑（先跑完 8 场 meld-only、再 8 场 all）时，
         #: 同一档在两轮之间能差 46%（off 3.43 与 2.35 ms/决策），比档间差还大。
         #: 那是 CPU 频率、缓存、后台进程的时间漂移，不是层。交替之后漂移被
         #: 平均到每一档上，配对差才干净。
@@ -206,11 +204,11 @@ def main() -> int:
         print(f"  {'all+MJ_META':12s} {wall:6.2f} 秒  {kyoku:3d} 局  "
               f"{dec:6d} 决策  （日志 {nline} 行）", flush=True)
 
-    #: 表格恒按「少开 → 多开」排，不管实际跑的顺序；基准恒是 `off`。
+    #: 表格恒按「少开 → 多开」排，不管实际跑的顺序；基准恒是 `meld-only`。
     order = [c[0] for c in CORE + EXTRA]
     rows.sort(key=lambda r: order.index(r[0]))
-    base = next((r[3] / r[1] for r in rows if r[0] == "off"), 1.0)
-    print("\n| 档位 | 场 | 局 | 墙钟 | 秒/场 | 相对 off | 决策/场 | "
+    base = next((r[3] / r[1] for r in rows if r[0] == "meld-only"), 1.0)
+    print("\n| 档位 | 场 | 局 | 墙钟 | 秒/场 | 相对 meld-only | 决策/场 | "
           "决策 ms | 决策占墙钟 | 引擎+桥接 秒/场 |")
     print("|---|---|---|---|---|---|---|---|---|---|")
     for label, m, ky, wall, dec, dtime in rows:
@@ -220,7 +218,7 @@ def main() -> int:
               f"{dtime / max(dec, 1) * 1000:.2f} | "
               f"{dtime / wall:.0%} | {spg - dtime / m:.2f} |")
 
-    print("\n「相对 off」看的是场数成本倍数；「决策占墙钟」说明还剩多少空间——"
+    print("\n「相对 meld-only」看的是场数成本倍数；「决策占墙钟」说明还剩多少空间——"
           "层之外的部分（引擎 step、四份 sync、桥接）省不掉。")
     print("东风那行是 `game_mode=1`：局数少一半左右，")
     print("所以「秒/场」不能和半庄直接比，「秒/局」可以。")

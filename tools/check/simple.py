@@ -39,12 +39,12 @@ def _init(mode: str, overrides: dict | None = None) -> None:
     """按档位配一遍模块开关。**worker 是全新解释器，不配就吃不到。**
 
     2026-12-08 夜起 `meld` / `riichi` / `scope` 默认全是开的，所以「all」那一档
-    其实和什么都不做一样；显式写出来是为了让 `meld-only` / `off` 两档有对照，
-    也为了以后有人再动默认值时这里不会跟着悄悄变。
+    其实和什么都不做一样；显式写出来是为了让 `meld-only` 档有对照，也为了以后
+    有人再动默认值时这里不会跟着悄悄变。
 
     **`winrate` 也要配。** 它默认开，而且 2026-12-08 夜之后会改三处口径
-    （打牌的评分、鸣牌的速度、立直的期望）。不显式关，`off` 档里打牌那一路
-    仍然走新口径，和上一轮的 `off` 基线就不是同一个东西了。
+    （打牌的评分、鸣牌的速度、立直的期望）。`meld-only` 档不显式关，打牌那一路
+    仍然走新口径，对照就不是同一个东西了。
 
     **`overrides`（2026-12-10 05:55 补）**：`--set k=v` 的覆盖项，在按档位配完
     之后按字段名归位到具体配置类。这是 `quad.py` 给不了的口径——那边四家都是
@@ -83,18 +83,9 @@ def _init(mode: str, overrides: dict | None = None) -> None:
         winrate.configure(enabled=False)
         #: `meld-only` 是「只留副露」的老口径，value 属于打牌层，要关。
         value.configure(cfg=value.ValueConfig(enabled=False, deep=False))
-    elif mode == "off":
-        meld.configure(enabled=False)
-        riichi.configure(enabled=False)
-        scope.configure(enabled=False)
-        winrate.configure(enabled=False)
-        #: **这条不能省。** `ValueConfig` 默认翻成开后，`off` 档不显式关就会
-        #: 带上 value——而 `off` 是全项目的裁判（「改东西不许动它」），
-        #: 默认值一变它就悄悄变了，那对验收是致命的。
-        value.configure(cfg=value.ValueConfig(enabled=False, deep=False))
     else:
         raise SystemExit(
-            f"未知档位 {mode!r}，可选 all / meld-only / off")
+            f"未知档位 {mode!r}，可选 all / meld-only")
 
     if not overrides:
         return

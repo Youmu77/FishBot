@@ -46,8 +46,8 @@ from mjbot.winrate import WinRateConfig                    # noqa: E402
 #: `_cfg` 返回的元组长度 = `run_env.SEAT_KEYS` 的格数（9）。
 #:
 #: 2026-12-11 从 7 改成 9：补了 `value` 格（0.9.141 把 `ValueConfig` 默认翻成开后，
-#: 靠 `apply_seat_cfg` 补 `None` 等于「回默认 = 开着」，`duel` 的 `off` 就和
-#: `simple.py 150 off` 不是同一个配置了）。第 7 格仍是 `weights`（给 `None` =
+#: 靠 `apply_seat_cfg` 补 `None` 等于「回默认 = 开着」，`duel` 的档位就和
+#: `simple.py` 不是同一个配置了）。第 7 格仍是 `weights`（给 `None` =
 #: `rule.reset()`），第 8 格（下标 8）是 `value`。
 _N_TUPLE = 9
 
@@ -87,7 +87,7 @@ _PARTS = (
 #: `all-notsumo` 是**唯一**该有的例外：它就是「把 `tsumo_share` 关掉」这个
 #: 对照本身，不覆盖这个字段它就没有意义了。
 #:
-#: `value.deep` 对所有档位放行：它必须跟 `enabled` 一起翻——`simple.py 150 off`
+#: `value.deep` 对所有档位放行：它必须跟 `enabled` 一起翻——`meld-only` 档
 #: 用的是 `ValueConfig(enabled=False, deep=False)`，这里只关 `enabled` 会多出
 #: 一个「deep 开着但 enabled 关」的中间态，和基线又差一格。
 _ALLOWED = {
@@ -135,11 +135,11 @@ def main() -> int:
         want = 0.0 if name == "all-notsumo" else _default
         check(f"{name} 的 tsumo_share", round(rc.tsumo_share, 6), round(want, 6))
 
-    print("\n── `value`：`off` 侧必须显式关，`all` 侧必须和基线同源 ──")
+    print("\n── `value`：`meld-only` 侧必须显式关，`all` 侧必须和基线同源 ──")
     #: 和 `simple.py` 的档位逐字对齐：`all` 用 `ValueConfig()`（默认开、depth 1），
-    #: `off` / `meld-only` / `off+plan` 用 `ValueConfig(enabled=False, deep=False)`。
-    #: 0.9.141 翻默认时只改了 `simple.py`，`duel` 这边靠 `None` 补默认，于是
-    #: `duel` 的 `off` 实际带着 value depth 1——2026-12-11 补的正是这一格。
+    #: `meld-only` 用 `ValueConfig(enabled=False, deep=False)`。0.9.141 翻默认时
+    #: 只改了 `simple.py`，`duel` 这边靠 `None` 补默认，于是 `duel` 的档位实际带着
+    #: value depth 1——2026-12-11 补的正是这一格。
     for name in _TIER_LAYERS:
         vc = _cfg(name)[8]
         m, _s, _r, _w, _pl, v = _TIER_LAYERS[name]
