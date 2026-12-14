@@ -152,7 +152,7 @@ def test_quad_build():
 
 
 def test_baseline_set():
-    """`baseline.py --set` 走 `knobs.apply`，用模块级 `configure()` 落地。
+    """`simple.py --set` 走 `knobs.apply`，用模块级 `configure()` 落地。
 
     不跑整场，只验「从覆盖串到全局配置」这一段——那正是以前断掉的一环：
     `ValueConfig` 和 `ScopeConfig` 的字段会被判成「未知参数」。

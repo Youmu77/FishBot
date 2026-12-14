@@ -7,10 +7,10 @@
 2026-12-10 21:0x 发现一处口径分裂：`duel._cfg` 把 `tsumo_share` 显式写成
 `0.0`（`all+tsumo` 给 0.491），而 `RiichiConfig` 的代码默认是 **0.4733**
 （用户 2026-12-10 00:0x 按 16,713 份全量实测拍板：立直和牌 49,512 次、
-其中自摸 23,435 次）。与此同时 `baseline.py` / `lineup_2v2.py` /
+其中自摸 23,435 次）。与此同时 `simple.py` / `lineup_2v2.py` /
 `cross.py` / `run_env` 全都走默认值。
 
-后果不是报错，是**两个数字不同源**：`baseline.py 150 all` 和 `quad.py` 的
+后果不是报错，是**两个数字不同源**：`simple.py 150 all` 和 `quad.py` 的
 `all` 跑的不是同一个配置，而两边的指标看上去都很正常。`group 4`、2v2、
 扫参全都在 `all` 档上，所以那段时间里「基线」和「实验」是两个东西。
 
@@ -47,7 +47,7 @@ from mjbot.winrate import WinRateConfig                    # noqa: E402
 #:
 #: 2026-12-11 从 7 改成 9：补了 `value` 格（0.9.141 把 `ValueConfig` 默认翻成开后，
 #: 靠 `apply_seat_cfg` 补 `None` 等于「回默认 = 开着」，`duel` 的 `off` 就和
-#: `baseline.py 150 off` 不是同一个配置了）。第 7 格仍是 `weights`（给 `None` =
+#: `simple.py 150 off` 不是同一个配置了）。第 7 格仍是 `weights`（给 `None` =
 #: `rule.reset()`），第 8 格（下标 8）是 `value`。
 _N_TUPLE = 9
 
@@ -87,7 +87,7 @@ _PARTS = (
 #: `all-notsumo` 是**唯一**该有的例外：它就是「把 `tsumo_share` 关掉」这个
 #: 对照本身，不覆盖这个字段它就没有意义了。
 #:
-#: `value.deep` 对所有档位放行：它必须跟 `enabled` 一起翻——`baseline.py 150 off`
+#: `value.deep` 对所有档位放行：它必须跟 `enabled` 一起翻——`simple.py 150 off`
 #: 用的是 `ValueConfig(enabled=False, deep=False)`，这里只关 `enabled` 会多出
 #: 一个「deep 开着但 enabled 关」的中间态，和基线又差一格。
 _ALLOWED = {
@@ -136,9 +136,9 @@ def main() -> int:
         check(f"{name} 的 tsumo_share", round(rc.tsumo_share, 6), round(want, 6))
 
     print("\n── `value`：`off` 侧必须显式关，`all` 侧必须和基线同源 ──")
-    #: 和 `baseline.py` 的档位逐字对齐：`all` 用 `ValueConfig()`（默认开、depth 1），
+    #: 和 `simple.py` 的档位逐字对齐：`all` 用 `ValueConfig()`（默认开、depth 1），
     #: `off` / `meld-only` / `off+plan` 用 `ValueConfig(enabled=False, deep=False)`。
-    #: 0.9.141 翻默认时只改了 `baseline.py`，`duel` 这边靠 `None` 补默认，于是
+    #: 0.9.141 翻默认时只改了 `simple.py`，`duel` 这边靠 `None` 补默认，于是
     #: `duel` 的 `off` 实际带着 value depth 1——2026-12-11 补的正是这一格。
     for name in _TIER_LAYERS:
         vc = _cfg(name)[8]

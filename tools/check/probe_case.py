@@ -410,7 +410,7 @@ def main() -> int:
 
     #: **`PlanConfig.enabled` 默认是 False。** 不加这一句，`planner.from_state`
     #: 直接返回全 1.0 的默认 `Plan`——点数、名次、剩余局数一个都不看。
-    #: 2026-12-10 起 `baseline.py` 的 `all` 档也开它了（「场况层必进基线」）。
+    #: 2026-12-10 起 `simple.py` 的 `all` 档也开它了（「场况层必进基线」）。
     from mjbot import planner
     planner.configure(enabled=True)
 

@@ -51,7 +51,7 @@ X 占 0/2、Y 占 1/3（**恒为对家，全程不换**），同一个种子跑*
 只认 `t`（**每种子一个观测，n = 种子数 = 半庄数 / 2**）和半庄级的顺位分布。
 
 配置名从下面的 `CONFIGS` 里取，另外内置档位名：`all` / `meld-only` /
-`off` 与 `baseline.py` 的三档逐字对齐（同一套开关，两边的数字能放一起看），
+`off` 与 `simple.py` 的三档逐字对齐（同一套开关，两边的数字能放一起看），
 `off+plan` 只多开 `planner` 一个。所以
 
     python tools/tune/duel.py 400 all off        # 全开 vs 全关
@@ -88,17 +88,17 @@ from collections import Counter
 from mjbot.meld import MeldConfig
 from mjbot.scope import ScopeConfig
 from mjbot.style import StyleConfig
-from reward import RANK_PTS  # noqa: E402  （tools/game，顺位分和 baseline.py 共用一份）
+from reward import RANK_PTS  # noqa: E402  （tools/game，顺位分和 simple.py 共用一份）
 
 
-#: `tools/check/baseline.py` 那三档，名字可以直接当配置名用。
+#: `tools/check/simple.py` 那三档，名字可以直接当配置名用。
 #:
 #: 值 = `(meld, scope, riichi, winrate, planner)` 五个开关；`style` 一律关、
 #: `potential` 一律给 `None`（不碰）。**前四档的口径必须和 `baseline._init`
 #: 逐字一致**——2v2 的「全开 vs 全关」和单人基线要是同一套开关，否则两个数字
 #: 没法放在一起看。
 #:
-#: `planner` 那两档不是 baseline 的：`baseline.py` 里没有它，因为它是设计里
+#: `planner` 那两档不是 baseline 的：`simple.py` 里没有它，因为它是设计里
 #: 「还没验证」的一层，默认关。`all+plan` = `all` 之上只多开 planner 一个，
 #: 拿来单独量它对顺位的影响。
 #: ## 2026-12-10 06:20：`all` 现在**含 planner**
@@ -119,7 +119,7 @@ from reward import RANK_PTS  # noqa: E402  （tools/game，顺位分和 baseline
 #: **第 6 位是 `value`（2026-12-11 补，0.9.141 的尾巴）。** 原来这里是五元组、
 #: `_cfg` 返回七元组，`value` 那格靠 `apply_seat_cfg` 补 `None`；而 `None` 是
 #: 「回代码默认」——0.9.141 把 `ValueConfig` 默认翻成开后，`duel.py` 的 `off`
-#: 档**实际带着 value depth 1**，和 `baseline.py 150 off`（显式关）不是同一个
+#: 档**实际带着 value depth 1**，和 `simple.py 150 off`（显式关）不是同一个
 #: 配置。现在显式给：`off` / `meld-only` / `off+plan` 关，其余开。
 #: 原 `lineup_practice.py` 的陪练阵容（2026-12-14 该脚本退役，配置表迁到这里，
 #: 供 `_cfg` 按名字取用；原来的 `lineup()` 轮空逻辑随脚本一起删了）。
@@ -203,8 +203,8 @@ def _cfg(name: str):
         #: 关掉了**——`RiichiConfig` 的默认 0.4733 是 2026-12-10 00:0x 用户按
         #: 16,713 份全量实测定的（立直和牌 49,512 次、自摸 23,435 次）。
         #:
-        #: 而 `baseline.py` / `lineup_2v2.py` / `cross.py` / `run_env` 全都走
-        #: 默认值。于是 **`baseline.py 150 all` 和 `quad.py` 的 `all` 跑的不是
+        #: 而 `simple.py` / `lineup_2v2.py` / `cross.py` / `run_env` 全都走
+        #: 默认值。于是 **`simple.py 150 all` 和 `quad.py` 的 `all` 跑的不是
         #: 同一个配置**——两条基线的绝对数字不能放在一起看。
         #:
         #: A/B 要关掉它用 `all-notsumo`（显式 0）。`all+tsumo` 是老档名，
@@ -215,7 +215,7 @@ def _cfg(name: str):
             rc = RiichiConfig(enabled=r)
         #: **`value` 显式给，不要靠 `None` 补默认**（2026-12-11，0.9.141 的尾巴）。
         #: `deep` 跟 `enabled` 同步关——`enabled=False` 时 `deep` 留着 True 会让
-        #: 「关着」的档位和 `baseline.py 150 off` 的 `ValueConfig(enabled=False,
+        #: 「关着」的档位和 `simple.py 150 off` 的 `ValueConfig(enabled=False,
         #: deep=False)` 差一格，两条基线又对不上了。
         #: 位置是 `SEAT_KEYS` 的末格，前面补一个 `None` 给 `weights`（= `rule.reset()`）。
         return (MeldConfig(enabled=m), ScopeConfig(enabled=s),
@@ -228,7 +228,7 @@ def _cfg(name: str):
 
 #: 顺位分，一位到四位。**2026-12-09 用户定**：一位 65、二位 15、三位 −25、四位 −55。
 #:
-#: 顺位分搬到 `tools/game/reward.py` 了（2026-12-11）——`baseline.py` 和
+#: 顺位分搬到 `tools/game/reward.py` 了（2026-12-11）——`simple.py` 和
 #: 役种两档（`yaku-grad` / `yaku-old`）也用同一份。含义（点数等价、间距 50/40/30、
 #: 四家和为 0）连同原来那段说明一起搬过去了，见那个模块的 docstring。
 

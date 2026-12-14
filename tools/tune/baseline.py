@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """被测配置**一个人**，对三个当前版本（默认 `all`）的 bot。
 
-    python tools/tune/vs_baseline.py 400 all              # 当前版本 vs 三个自己
-    python tools/tune/vs_baseline.py 400 off+plan          # 关掉全部层，看要付多少
-    python tools/tune/vs_baseline.py 400 off --baseline all
+    python tools/tune/baseline.py 400 all              # 当前版本 vs 三个自己
+    python tools/tune/baseline.py 400 off+plan          # 关掉全部层，看要付多少
+    python tools/tune/baseline.py 400 off --baseline all
 
 ## 和 2v2（`duel.py`）的区别
 
@@ -128,7 +128,7 @@ def main() -> int:
             i += 1
 
     if len(rest) < 2:
-        print("用法：python tools/tune/vs_baseline.py <半庄数> <被测配置> "
+        print("用法：python tools/tune/baseline.py <半庄数> <被测配置> "
               "[--baseline all] [--seed 10800] [--dump path]")
         print("配置名：all / meld-only / off / off+plan "
               "或 duel.CONFIGS 里的名字")

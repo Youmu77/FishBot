@@ -44,7 +44,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools" / "check"))
 
-import baseline                                                    # noqa: E402
+import simple                                                    # noqa: E402
 from seeds import random_seeds                                     # noqa: E402
 
 RANK_PTS = {1: 65, 2: 15, 3: -25, 4: -55}
@@ -58,7 +58,7 @@ def _parse_overrides(spec: str) -> dict:
     out: dict = {}
     for part in spec.split(","):
         if part.strip():
-            k, v = baseline._parse_override(part)
+            k, v = simple._parse_override(part)
             out[k] = v
     return out
 
@@ -66,9 +66,9 @@ def _parse_overrides(spec: str) -> dict:
 def _run(n: int, mode: str, overrides: dict | None,
          seed_list: list[int], workers: int) -> dict[int, dict]:
     with ProcessPoolExecutor(max_workers=workers,
-                             initializer=baseline._init,
+                             initializer=simple._init,
                              initargs=(mode, overrides or None)) as ex:
-        rows = list(ex.map(baseline.work, seed_list))
+        rows = list(ex.map(simple.work, seed_list))
     for r in rows:
         r["reward"] = reward(r)
     return {r["seed"]: r for r in rows}
@@ -113,7 +113,7 @@ def main() -> int:
     for g in grids:
         k, vs = g.split("=", 1)
         keys.append(k.strip())
-        axes.append([baseline._parse_override(f"{k}={v}")[1]
+        axes.append([simple._parse_override(f"{k}={v}")[1]
                      for v in vs.split(",") if v.strip()])
     cfgs = [dict(zip(keys, combo)) for combo in itertools.product(*axes)]
 

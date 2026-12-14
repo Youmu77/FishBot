@@ -2017,7 +2017,7 @@ def _meld_yaku_gain(t: "_MeldTry", kind: str, win_tile: int, after_counts,
         #: 一起丢（三项指标同向变差），而只留惩罚比全留更好——三轮 600 场 A/B
         #: 见 `MeldConfig.potential_down_scale`，合并 1,200 场顺位 t −2.33。
         #:
-        #: 两个 scale 还留着，是因为 `baseline.py 150 all` 在同一批 9700 种子上
+        #: 两个 scale 还留着，是因为 `simple.py 150 all` 在同一批 9700 种子上
         #: 从 2.52 掉到 2.59，和 A/B 结论相反。要拿 9700 池的 600 场配对把这件事
         #: 查清之后再删。为什么正负要分开的详细理由见 `potential_up_scale`。
         _diff = v_after / na - v_before / nb

@@ -77,14 +77,14 @@ def _patched(after_counts, need_after, seen, banned=(), points_of=None,
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 30
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
-    import baseline                                                   # noqa: E402
+    import simple                                                   # noqa: E402
 
-    #: **必须单进程。** `baseline.py` 的批量模式开 12 个进程，补丁只打在主进程，
+    #: **必须单进程。** `simple.py` 的批量模式开 12 个进程，补丁只打在主进程，
     #: 子进程里 `act._post_meld_choice` 是原版——一个对照点都采不到。
     A._post_meld_choice = _patched
-    baseline._init("all", {"post_meld_feat": True})
+    simple._init("all", {"post_meld_feat": True})
     for seed in range(9700, 9700 + n):
-        baseline.work(seed)
+        simple.work(seed)
 
     print("\n" + "=" * 62)
     print("鸣完打哪张：老路 vs 新路（特征层）")

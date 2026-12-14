@@ -49,7 +49,7 @@ from mjbot.shape import shanten                          # noqa: E402
 from mjbot.tiles import counts_of, to_id                 # noqa: E402
 from mjlog2mjai import parse                             # noqa: E402
 
-#: 六种结局的口径和 `baseline.py` 共用 `tools/game/outcome.py`。
+#: 六种结局的口径和 `simple.py` 共用 `tools/game/outcome.py`。
 #: 2026-12-11 之前这里自己写了一份四类（win / deal / other / draw），
 #: `other` 里其实混着「被自摸」和「横移动」——现在拆开，名字也不再自己起。
 from outcome import (DEAL_IN, DRAW, PASS, RON_WIN, TSUMO_LOSS,  # noqa: E402

@@ -217,7 +217,7 @@ class RiichiConfig:
     #: `p ≥ 50%`，窄听自己就过不了；`gain = 0`（6 番以上）则恒拒。
     #:
     #: **2026-12-09 21:2x 起它是唯一的「窄听闸」**——手拍的 `skip_max_tiles` 已经
-    #: 删掉。它比那个阈值严得多：配对 200 场里把阈值从 1.0 松到 0，`baseline.py`
+    #: 删掉。它比那个阈值严得多：配对 200 场里把阈值从 1.0 松到 0，`simple.py`
     #: 口径的立直率只涨 0.6pt。回退用 `MJ_WINRATE_RIICHI=0`，但那时**没有任何窄听
     #: 拦截**（第 1、2 道只管番数和符数），立直率会回到 90% 以上。
     use_winrate: bool = True
@@ -386,8 +386,8 @@ def _extra_han_from_env() -> float:
 
     **默认 0.70**（2026-12-09 23:36 用户拍板落地为新基线）；设 `=0` 退回旧行为。
 
-    A/B 用：`MJ_RIICHI_EXTRA_HAN=0.74 python tools/check/baseline.py 200 all`。
-    `baseline.py` 的 worker 是全新解释器，env 会继承；它只 `replace(enabled=...)`，
+    A/B 用：`MJ_RIICHI_EXTRA_HAN=0.74 python tools/check/simple.py 200 all`。
+    `simple.py` 的 worker 是全新解释器，env 会继承；它只 `replace(enabled=...)`，
     不会把这个字段冲掉。
     """
     v = os.environ.get("MJ_RIICHI_EXTRA_HAN", "").strip()

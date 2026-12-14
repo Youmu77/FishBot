@@ -2,7 +2,7 @@
 
 ## 为什么有这个模块（2026-12-10 23:3x）
 
-`baseline.py --set` 和 `quad.py` 各写了一遍「字段名 → 哪个 dataclass」的
+`simple.py --set` 和 `quad.py` 各写了一遍「字段名 → 哪个 dataclass」的
 `if/elif` 链。两份迟早不同步：0.9.139 给 `quad` 加了 `winrate_names`，`baseline`
 那边忘了，于是 `discard_w` 只能在同一批里扫、没法回 `baseline` 单点复核。
 
@@ -34,7 +34,7 @@
 
 - **不判断生效与否。** `Weights.eff` 这种「读得到但被上游清零」的死旋钮它识别
   不出来——那只能靠冒烟跑（四档逐位相同才暴露）。这里只保证「有出口」。
-- **不替调用方决定怎么塞。** `baseline.py` 走模块级 `configure()`（进程内一份），
+- **不替调用方决定怎么塞。** `simple.py` 走模块级 `configure()`（进程内一份），
   `quad.py` 往座位配置元组里 `replace`（四个座位各一份）。所以本模块只出
   `{座位键: {字段: 值}}`，具体怎么落地由调用方定。
 """
@@ -76,7 +76,7 @@ _REG: dict[str, type] | None = None
 
 
 def registry() -> dict[str, type]:
-    """`{座位键: 配置类}`，惰性导入——`baseline.py` 一启动就会用到，别拖重。
+    """`{座位键: 配置类}`，惰性导入——`simple.py` 一启动就会用到，别拖重。
 
     `type(模块.current())` 而不是写死类名：绕过导入时点（`Weights` 在
     `rule` 里、`ValueConfig` 在 `value` 里，名字都不在模块名上）。
@@ -147,7 +147,7 @@ def _split_key(k: str, reg: dict[str, type],
 def parse_pairs(pairs: dict[str, object]) -> dict[str, dict]:
     """`{"gain_kan": 3.2}` → `{"planner": {"gain_kan": 3.2}}`。
 
-    值已经是 Python 对象（`baseline.py` 的 `--set` 那条路自己解析过）。
+    值已经是 Python 对象（`simple.py` 的 `--set` 那条路自己解析过）。
     """
     reg = registry()
     owner = _by_field(reg)
@@ -175,7 +175,7 @@ def parse(spec: str) -> tuple[dict[str, dict], dict]:
 
 
 def apply(parsed: dict[str, dict]) -> None:
-    """按座位键把配置推成**进程级全局**（`baseline.py --set` 这条路用）。
+    """按座位键把配置推成**进程级全局**（`simple.py --set` 这条路用）。
 
     统一走 `configure(cfg=replace(current(), **kw))`：九个模块的 `configure`
     签名并不齐（`style` / `riichi` / `value` 只收 `cfg=`，没有 `**kwargs`），

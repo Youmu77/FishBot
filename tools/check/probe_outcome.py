@@ -4,7 +4,7 @@
 
 ## 为什么有这一个
 
-`baseline.py` 那一栏只给 0 号位对三个 SimpleAgent 的数字，`quad.py` 只给顺位。
+`simple.py` 那一栏只给 0 号位对三个 SimpleAgent 的数字，`quad.py` 只给顺位。
 两处都说不了「一局里到底发生了什么」——而 2026-12-11 那个虚高 30 个点的流局率，
 就是没人把结局摊开看过。
 
@@ -15,9 +15,9 @@
 ## 口径
 
 - 四席**合计**（分母是「局数 × 4」），所以可以和人类直接比——人类那边也是四家。
-- `baseline.py` 的口径是「0 号位 vs 3 个 SimpleAgent」，**两份不能混着引**：
+- `simple.py` 的口径是「0 号位 vs 3 个 SimpleAgent」，**两份不能混着引**：
   那边的「被自摸」「横移动」天然偏高，因为对手是不防守的 SimpleAgent。
-- 实现在 `tools/game/outcome.py`，`baseline.py` / `probe_meld_outcome.py`
+- 实现在 `tools/game/outcome.py`，`simple.py` / `probe_meld_outcome.py`
   用的是同一个函数。
 
     python tools/check/probe_outcome.py            # 人类全量

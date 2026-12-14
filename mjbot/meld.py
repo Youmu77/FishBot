@@ -72,7 +72,7 @@ def _on_from_env() -> bool:
     「现在只搭结构」那节——那是接线阶段的保险，怕接上去行为悄悄变了。
 
     现在那层保险已经不需要：`enabled=True` 的路径跑过几百场、门槛标了三轮、
-    行为对照也有同 seed 的表。再让它默认关着，跑 `baseline.py` 这类脚本
+    行为对照也有同 seed 的表。再让它默认关着，跑 `simple.py` 这类脚本
     量到的都是「半套系统」，数字没有意义。
 
     **A/B 时要显式关**（`MJ_MELD=0` 或 `meld.configure(enabled=False)`），
@@ -748,7 +748,7 @@ class MeldConfig:
     #:
     #: 三个池上同一个 base 配置的奖励是 +1.766 / +5.157 / +3.734，跨度 3.4——
     #: 9700 是对 bot 最不利的一个。在不利的池上「少鸣」变差，在有利的池上
-    #: 「少鸣」变好，这也解释了为什么 `baseline.py 150 all` 在 9700 上从 2.52
+    #: 「少鸣」变好，这也解释了为什么 `simple.py 150 all` 在 9700 上从 2.52
     #: 掉到 2.59。
     #:
     #: **结论：不落地。** 一个符号能在池之间翻转的改动不是「效应」，是交互。
@@ -783,7 +783,7 @@ class MeldConfig:
     # ---
     #
     # **2026-12-10 05:55 曾作为实验旋钮恢复字段（默认 0）**，用来补固定对手的口径
-    # （`baseline.py --set dora_speed_boost=0.1` 对 `=0.0`）。结论 0.9.106 复核：**两个
+    # （`simple.py --set dora_speed_boost=0.1` 对 `=0.0`）。结论 0.9.106 复核：**两个
     # 口径都判 0 更好**——自对抗顺位 t −3.19 / 奖励 t +3.34，固定对手 600 场配对
     # 顺位 t +1.87 / 奖励 t −2.16。
     #
@@ -1480,7 +1480,7 @@ class MeldConfig:
     def __post_init__(self) -> None:
         #: `tenkei_hold_bonus` 2026-12-11 从 `float` 改成 `tuple[float, ...]`。
         #:
-        #: **扫参写错必须当场炸。** `quad.py` / `baseline.py --set` 走 `knobs.parse`，
+        #: **扫参写错必须当场炸。** `quad.py` / `simple.py --set` 走 `knobs.parse`，
         #: 那边**不做类型校验**：`tenkei_hold_bonus=1.0` 会被原样塞进来，然后在
         #: **第一个改良型候选**上抛 `TypeError: object of type 'float' has no len()`
         #: ——那时候对局已经跑了几十场，那一档的成绩全是垃圾，而且报错信息指不到

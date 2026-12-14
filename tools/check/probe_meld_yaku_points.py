@@ -62,13 +62,13 @@ def _mean(xs):
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 6
     sys.path.insert(0, os.path.join(ROOT, "tools", "check"))
-    import baseline
+    import simple
 
     A._meld_yaku_gain = _gain
     A._meld_value = _value
-    baseline._init("all", {})
+    simple._init("all", {})
     for seed in range(9700, 9700 + n):
-        baseline.work(seed)
+        simple.work(seed)
 
     cfg = M.current()
     pw = cfg.points_weight

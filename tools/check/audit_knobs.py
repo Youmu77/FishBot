@@ -12,7 +12,7 @@
    的四组数据才发现（0.9.139）。
 2. `act.WINRATE_DISCARD_W` —— 根本不是配置字段，是个模块常量，扫参工具看不见。
    已提成 `WinRateConfig.discard_w`（0.9.139）。
-3. `ValueConfig` —— 字段齐全、`configure()` 也有，但 `baseline.py --set` 和
+3. `ValueConfig` —— 字段齐全、`configure()` 也有，但 `simple.py --set` 和
    `quad._build` 的归位表里都没有它，只有 `MJ_VALUE` 环境变量。
 
 共同点不是谁写错了，是**没有东西在检查**。查的是静态可查的那部分：
@@ -50,7 +50,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MJ = ROOT / "mjbot"
-BASE = ROOT / "tools" / "check" / "baseline.py"
+BASE = ROOT / "tools" / "check" / "simple.py"
 QUAD = ROOT / "tools" / "tune" / "quad.py"
 RUN_ENV = ROOT / "tools" / "game" / "run_env.py"
 

@@ -5,7 +5,7 @@
     python tools/check/sweep_meld.py 150 meld_threshold 2.4 2.65 2.9
     python tools/check/sweep_meld.py 150 tanki_middle_scale 0 0.11 --mod value
 
-和 `baseline.py` **同一把尺子**：同样的种子 9700+、同样 12 进程、同样的指标。
+和 `simple.py` **同一把尺子**：同样的种子 9700+、同样 12 进程、同样的指标。
 报告里那几项是顺位 / 终局点数 / 和率 / 放铳率 / 立直率 / 鸣牌局均。
 
 ## `--mod`：能扫两个配置层

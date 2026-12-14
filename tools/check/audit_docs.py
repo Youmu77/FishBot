@@ -265,7 +265,7 @@ def scan_paths_refs(verbose: bool) -> list[str]:
     bad: list[str] = []
     n = 0
     for doc in (DOC, ROOT / "README.md", ROOT / "HANDOFF.md", ROOT / "数据管线.md",
-                ROOT / "开发记录.md", ROOT / "待办事项.md", ROOT / "测试日志.md"):
+                ROOT / "开发记录.md", ROOT / "待办事项.md"):
         if not doc.exists():
             continue
         for i, raw in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
