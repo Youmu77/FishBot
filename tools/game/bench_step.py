@@ -63,18 +63,27 @@ if hasattr(sys.stdout, "reconfigure"):
 _SEATS: dict | None = None
 
 
-def _init_cfg(kind: str) -> None:
+def _init_cfg(kind: str, pool_k: int = -1) -> None:
     """每个 worker 进程启动时建一次四席配置（`play_lineup` 按步切换全局）。
 
     `kind`：`all` = 出厂 `all`；`deep2` = 再把 `ValueConfig.deep2` 打开
     （`value.py:663` 那一档，打完两向听也展开两向听之后的搭子）。
+
+    `pool_k` 给 ≥0 时覆盖 `Weights.pool_k`（候选池半径，默认 2）。**这会改行为**，
+    只用来量「候选数」这一项在总耗时里占多少；判定棋力要走 2v2 / group 4。
     """
     global _SEATS
     from duel import _cfg
+    from mjbot import rule
 
     cfg = _cfg("all")
     if kind == "deep2":
         cfg = cfg[:8] + (dataclasses.replace(cfg[8], deep2=True),) + cfg[9:]
+    if pool_k >= 0:
+        #: `_cfg("all")` 的第 8 格（index 7）是 `None`（= `rule.reset()` 回出厂值），
+        #: 不是实例，所以要自己造一份：出厂值 + 只换 `pool_k`。
+        cfg = cfg[:7] + (dataclasses.replace(rule.DEFAULT_WEIGHTS,
+                                              pool_k=pool_k),) + cfg[8:]
     _SEATS = {s: cfg for s in range(4)}
 
 
@@ -106,11 +115,18 @@ def main() -> int:
     lineup = "--lineup" in argv
     deep2 = "--deep2" in argv
     workers = 1
+    pool_k = -1
     if "--workers" in argv:
         j = argv.index("--workers")
         if j + 1 >= len(argv):
             raise SystemExit("--workers 后面要跟进程数")
         workers = int(argv[j + 1])
+        del argv[j:j + 2]
+    if "--pool-k" in argv:
+        j = argv.index("--pool-k")
+        if j + 1 >= len(argv):
+            raise SystemExit("--pool-k 后面要跟半径")
+        pool_k = int(argv[j + 1])
         del argv[j:j + 2]
     argv = [a for a in argv if a not in ("--lineup", "--deep2")]
     n = int(argv[0]) if argv else 200
@@ -121,6 +137,8 @@ def main() -> int:
 
     kind = ("deep2" if deep2 else "all") if lineup else ""
     tag = f"四席全 bot（{kind}）" if lineup else "单座位（其余三家 SimpleAgent）"
+    if pool_k >= 0:
+        tag += f"，pool_k={pool_k}（覆盖）"
 
     print(f"{n} 场，{tag}，{workers} 进程，seed {base} 起步长 {SEED_STRIDE}……"
           f"（{time.strftime('%Y-%m-%d %H:%M')} 开始）", flush=True)
@@ -144,12 +162,12 @@ def main() -> int:
     wall0 = time.perf_counter()
     if workers > 1:
         with cf.ProcessPoolExecutor(max_workers=workers, initializer=_init_cfg,
-                                    initargs=(kind,)) as ex:
+                                    initargs=(kind, pool_k)) as ex:
             for i, part in enumerate(ex.map(_play, seeds), 1):
                 take(part)
                 tick(i)
     elif lineup:
-        _init_cfg(kind)
+        _init_cfg(kind, pool_k)
         for i, seed in enumerate(seeds, 1):
             take(_play(seed))
             tick(i)
