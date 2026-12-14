@@ -650,6 +650,12 @@ class PotentialConfig:
     #: 项间比例请动 `_YAKU_PREF`，不要动这里。
     yaku_pref_scale: float = 0.5
 
+    #: **0.10.3 旧役种表开关（2026-12-15 2×2 用）。** `True` 时 `_full_value` 读
+    #: `_WIN_RATE_LEGACY` / `_YAKU_PREF_LEGACY`（0.10.3 那两张表的原样快照）；
+    #: `False`（默认）= 现役 `_WIN_RATE` / `_YAKU_PREF`。这是「役种参数改动」的
+    #: A/B 开关，不是可扫的旋钮——扫参别动它。
+    yaku_legacy: bool = False
+
     #: 整体缩放：`yaku_value` 的返回值乘上它。**默认 1.0，不改变任何东西。**
     #:
     #: 存在的理由只有一个：**量级对齐的 A/B**。改判据形状（比如 `yaku_grad`
@@ -1121,6 +1127,21 @@ _YAKU_PREF: dict[str, float] = {
     "绿一色": 2.0,
 }
 
+#: 0.10.3 的 `_WIN_RATE` / `_YAKU_PREF` 原样快照（2026-12-15 2×2 的旧役种臂用）。
+#: 只有 `PotentialConfig.yaku_legacy=True` 会读；默认路径不读。0.10.3 的
+#: 和率是「四暗刻 0.30、其余缺省 0.70」，偏好是 6 项（含 0.70/0.30 的补偿）。
+_WIN_RATE_LEGACY: dict[str, float] = {
+    "四暗刻": 0.30,
+}
+_YAKU_PREF_LEGACY: dict[str, float] = {
+    "三色": 1.4,
+    "对对和": 1.5,
+    "混老头": 3.0,
+    "三色同刻": 3.0,
+    "小三元": 3.0,
+    "四暗刻": 0.70 / 0.30,
+}
+
 #: `yaku_prob` 那条老路**只认这 5 项**（0.9.116 定的口径）。
 #:
 #: `_PROB_CURVE` 2026-12-11 扩到 10 项是给 `yaku_pph` 用的。要是让 `yaku_prob`
@@ -1210,6 +1231,12 @@ def _full_value(key: str, c: "PotentialConfig") -> float:
     （实测均值比 6.83× 反解，不是满分总量比 7.97×——低进度样本多，两个比不相等），
     **没有采用**。详见 `役种参数.md`。
     """
+    if c.yaku_legacy:
+        return (_PROB_HAN[key]
+                * _WIN_RATE_LEGACY.get(key, _WIN_RATE_DEFAULT)
+                * c.yaku_pph
+                * _YAKU_PREF_LEGACY.get(key, 1.0)
+                * c.yaku_pref_scale)
     return (_PROB_HAN[key]
             * _WIN_RATE.get(key, _WIN_RATE_DEFAULT)
             * c.yaku_pph

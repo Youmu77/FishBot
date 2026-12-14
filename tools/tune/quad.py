@@ -53,6 +53,13 @@
 
 要判「A 抬高了，B 的坏处是不是被抵消」，看的就是交互项；只看两两对比会漏。
 
+**`--speed-range` / `--yaku`（2026-12-15 补）**：`--speed-range lo:hi,lo:hi,lo:hi,lo:hi`
+按配置给 `meld.speed_weight` 的随机区间（`-` = 该配置不随机）。每场抽一个
+`u ~ U(0,1)`，同一场四席共用同一个分位，`speed_weight = round(lo + (hi−lo) × u, 3)`；
+这样两档区间是**分位配对**的（同一副牌、同一分位，只差区间本身），不是独立抽签。
+`--yaku` 时 `work` 额外调 `lineup_2v2.analyze` 现算四席役种（`split_open`），跑完
+按配置打「役种达成次数」与食い下がり六役表（口径同 `quad_scan`）。
+
 ## 看什么
 
 四个座位都在自己手里，所以：
@@ -79,6 +86,8 @@ sys.path.insert(0, str(ROOT / "tools" / "check"))
 
 import os                         # noqa: E402
 import statistics                 # noqa: E402
+import random                     # noqa: E402
+from collections import Counter   # noqa: E402
 from dataclasses import replace   # noqa: E402
 
 import knobs                      # noqa: E402  （tools/game，上面已在 path 里）
@@ -136,10 +145,17 @@ def _build(spec: str):
 
 
 def work(task):
-    seed, seat_cfg = task
+    seed, seat_cfg = task[0], task[1]
+    #: `--yaku` 的标记是 task 的第 3 项（旧的两元组也认，默认不算役种）。
+    want_yaku = bool(task[2]) if len(task) > 2 else False
     from run_env import play_lineup
 
-    r = play_lineup(seed, {s: c for s, (c, _i) in seat_cfg.items()})
+    r = play_lineup(seed, {s: c for s, (c, _i) in seat_cfg.items()},
+                    keep_log=want_yaku)
+    yak = None
+    if want_yaku:
+        from lineup_2v2 import analyze
+        yak = analyze(r["mjai_log"], {0, 1, 2, 3}, split_open=True)["seats"]
     out = {}
     for seat, (_c, idx) in seat_cfg.items():
         s = r["seats"][seat]
@@ -149,6 +165,8 @@ def work(task):
         for n in (1, 2, 3):
             row[f"m{n}"] = sum(1 for c in s["per_kyoku"] if c >= n)
         row["bad"] = s.get("bad", 0)
+        if yak is not None:
+            row["yaku"] = yak[seat]["yaku"]
         out[seat] = (idx, row)
     return {
         "seed": seed,
@@ -180,6 +198,8 @@ def main() -> int:
     spread = False
     #: 2×2 布局：额外打主效应 + 交互项（见 docstring）。默认关，输出与以前一致。
     interaction = False
+    speed_range_arg = ""
+    yaku_stats = False
     specs: list[str] = []
     i = 0
     while i < len(args):
@@ -210,10 +230,35 @@ def main() -> int:
         elif a == "--interaction":
             #: 2×2 布局：`0=(低,低) 1=(低,高) 2=(高,低) 3=(高,高)`。
             interaction = True; i += 1
+        elif a == "--speed-range":
+            speed_range_arg = args[i + 1]; i += 2
+        elif a == "--yaku":
+            yaku_stats = True; i += 1
         else:
             specs.append(a); i += 1
     if len(specs) != 4:
         raise SystemExit(f"要正好 4 个配置，给了 {len(specs)} 个")
+    speed_ranges: list[tuple[float, float] | None] | None = None
+    if speed_range_arg:
+        parts = speed_range_arg.split(",")
+        if len(parts) != 4:
+            raise SystemExit("--speed-range 要 4 个区间（逗号分隔），`-` = 不随机")
+        speed_ranges = []
+        for part in parts:
+            part = part.strip()
+            if part in ("", "-", "none"):
+                speed_ranges.append(None)
+                continue
+            try:
+                lo_s, hi_s = part.split(":", 1)
+                lo, hi = float(lo_s), float(hi_s)
+            except ValueError:
+                raise SystemExit(f"--speed-range 的 {part!r} 要是 lo:hi")
+            if not (0.0 < lo <= hi):
+                raise SystemExit(f"--speed-range 的 {part!r} 要 0 < lo <= hi")
+            speed_ranges.append((lo, hi))
+        if all(r is None for r in speed_ranges):
+            speed_ranges = None
     if group < 1 or n % group:
         raise SystemExit(f"--group {group} 必须 ≥1 且整除 --n {n}")
     if spread and seedfile:
@@ -252,6 +297,10 @@ def main() -> int:
           f"{seed_note}\n")
     for k, (_c, kw) in enumerate(cfgs):
         print(f"  [{k}] {kw}")
+    if speed_ranges is not None:
+        print("speed_weight 随机区间（每场一个 u，同场四席同一分位）: "
+              + " ".join(f"[{k}] " + ("-" if rg is None else f"{rg[0]:g}~{rg[1]:g}")
+                          for k, rg in enumerate(speed_ranges)))
 
     import concurrent.futures as cf
     from itertools import permutations
@@ -273,18 +322,34 @@ def main() -> int:
         return {(j + rot) % 4: (cfgs[j][0], j) for j in range(4)}
 
     jobs = []
+    sw_draws: list[list[float]] = [[] for _ in cfgs]
     for t in range(n):
         if seed_list is not None:
             seed = seed_list[t // group]
         else:
             seed = base_seed + step * (t // group)
-        jobs.append((seed, _layout(t)))
+        seat_cfg = _layout(t)
+        if speed_ranges is not None:
+            u = random.Random(f"{seed}:{t}").random()
+            new_cfg = {}
+            for seat, (ctup, idx) in seat_cfg.items():
+                rg = speed_ranges[idx]
+                if rg is None:
+                    new_cfg[seat] = (ctup, idx)
+                    continue
+                lo, hi = rg
+                sw = round(lo + (hi - lo) * u, 3)
+                meld_cfg = replace(ctup[0], speed_weight=sw)
+                new_cfg[seat] = ((meld_cfg,) + tuple(ctup[1:]), idx)
+                sw_draws[idx].append(sw)
+            seat_cfg = new_cfg
+        jobs.append((seed, seat_cfg, yaku_stats))
 
     #: 覆盖自检：每个 (配置, 座位) 应当出现 `group/4` 次（24 时是 6 次）。
     #: 差一个就说明排列没铺满，那样「位置偏差被平均掉」这句话就不成立。
     if group % 4 == 0:
         cover: dict[tuple[int, int], int] = {}
-        for _seed, sc in jobs:
+        for _seed, sc, _y in jobs:
             for seat, (_c, idx) in sc.items():
                 cover[(idx, seat)] = cover.get((idx, seat), 0) + 1
         want = (group // 4) * (n // group)
@@ -292,6 +357,11 @@ def main() -> int:
         if wrong:
             raise SystemExit(f"座位覆盖不均（应为每格 {want} 次）：{wrong}")
         print(f"覆盖自检通过：{len(cover)} 个（配置, 座位）格，每格 {want} 次")
+    if speed_ranges is not None:
+        for k, xs in enumerate(sw_draws):
+            if xs:
+                print(f"  [{k}] speed_weight 实抽 n={len(xs)} 均值 {statistics.mean(xs):.4f} "
+                      f"SD {statistics.stdev(xs):.4f} 范围 {min(xs):.3f}~{max(xs):.3f}")
 
     #: `MJ_WORKERS` 可覆盖——16 个 worker 在 265K 上会顶到 104 °C 触发过热降频，
     #: 长跑（>30 分钟）建议设 12。不设时行为不变。
@@ -333,7 +403,7 @@ def main() -> int:
 
     # 每个配置收自己的座位场
     acc = [dict(rank=[], reward=[], score=0, wins=0, deals=0, riichis=0,
-                melds=0, kans=0, kyoku=0, m1=0, m2=0, m3=0)
+                melds=0, kans=0, kyoku=0, m1=0, m2=0, m3=0, yaku=Counter())
            for _ in cfgs]
     #: 按种子聚合（2026-12-09 21:00）。`group > 1` 时同一种子的 N 场是**同一副
     #: 牌山**，高度相关——把它们当独立观测算标准误，`t` 会虚高。这里同时收一份
@@ -350,6 +420,8 @@ def main() -> int:
             for k in ("wins", "deals", "riichis", "melds", "kans",
                       "kyoku", "m1", "m2", "m3"):
                 a[k] += row[k]
+            if yaku_stats:
+                a["yaku"].update(row.get("yaku") or {})
             d = slot.setdefault(idx, {"rank": [], "reward": []})
             d["rank"].append(row["rank"])
             d["reward"].append(row["reward"])
@@ -445,6 +517,41 @@ def main() -> int:
                 print(f"| {label} | {statistics.mean(r):+.4f} | {t_stat(r, 0.0):+.2f} | "
                       f"{statistics.mean(w):+.3f} | {t_stat(w, 0.0):+.2f} |")
             print("\n交互项 |t| > 2 = 两个因素不是各干各的。")
+
+    # ── 役种达成次数（--yaku）──
+    #: 口径同 `quad_scan`：`split_open=True` 已把每役拆成 `(门清)` / `(副露)`；
+    #: `hora` 里 riichienv 不写役种，`lineup_2v2.analyze` 用事件流重放现算。
+    #: **不含宝牌**（宝牌是番不是役）。
+    if yaku_stats:
+        tot = Counter()
+        for a in acc:
+            tot.update(a["yaku"])
+        print("\n## 役种达成次数（`split_open`，门清 / 副露分开）")
+        print(f"\n每配置 {len(acc[0]['rank'])} 座位场；分母见「和了」一行。")
+        print("\n| 役 | 0 | 1 | 2 | 3 | 合计 |")
+        print("|---|---|---|---|---|---|")
+        print("| **和了** | " + " | ".join(str(a["wins"]) for a in acc)
+              + f" | {sum(a['wins'] for a in acc)} |")
+        for k in sorted(tot, key=lambda x: (-tot[x], x)):
+            print(f"| {k} | " + " | ".join(str(a["yaku"].get(k, 0)) for a in acc)
+                  + f" | {tot[k]} |")
+
+        SASHI = ("混一色", "清一色", "一气通贯", "三色同顺",
+                 "混全带幺九", "纯全带幺九")
+        print("\n### 食い下がり六役：门清 / 副露拆分")
+        print("\n| 役 | 达成 | 0 | 1 | 2 | 3 |")
+        print("|---|---|---|---|---|---|")
+        for name in SASHI:
+            for tag in ("门清", "副露"):
+                key = f"{name}({tag})"
+                print(f"| {name} | {tag} | "
+                      + " | ".join(str(a["yaku"].get(key, 0)) for a in acc) + " |")
+            share = []
+            for a in acc:
+                mo = a["yaku"].get(f"{name}(门清)", 0)
+                op = a["yaku"].get(f"{name}(副露)", 0)
+                share.append(f"{op / (mo + op):.0%}" if mo + op else "-")
+            print(f"| {name} | 副露占比 | " + " | ".join(share) + " |")
 
     errs_all = [e for r in rows for e in (r.get("errs") or [])]
     illegal = sum(r.get("illegal", 0) for r in rows)

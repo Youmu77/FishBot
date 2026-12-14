@@ -1187,6 +1187,21 @@ def main() -> int:
     check("3 暗刻手牌：四暗刻不再压过三暗刻",
           _h_on["四暗刻"] < _h_on["三暗刻"], True)
 
+    #: ── yaku_legacy：0.10.3 旧役种表快照（2026-12-15 2×2） ──
+    #: 0.10.4 手调值 A/B 用的开关；默认 False 不改变现役。
+    _legacy = PotentialConfig(yaku_legacy=True)
+    _current = PotentialConfig()
+    check("yaku_legacy 的旧满分合计 = 2,038.70（scale 0.5）",
+          round(sum(_pot._full_value(k, _legacy) for k in _pot._PROB_HAN), 2),
+          2038.70)
+    check("yaku_legacy 用 0.10.3 旧表：役牌 / 三色 / 三暗刻 与现役不同",
+          [_pot._full_value(k, _legacy) != _pot._full_value(k, _current)
+           for k in ("役牌", "三色", "三暗刻")], [True, True, True])
+    check("yaku_legacy 不碰没改的表项：七对子 相同",
+          _pot._full_value("七对子", _legacy),
+          _pot._full_value("七对子", _current))
+    check("默认 yaku_legacy=False", PotentialConfig().yaku_legacy, False)
+
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     return 1 if fail else 0
 
