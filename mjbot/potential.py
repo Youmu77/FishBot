@@ -624,6 +624,15 @@ class PotentialConfig:
     #: **`yaku_prob` 开着时这一项优先**（见 `_score` 的三条路）。
     yaku_pph: float = 38.372
 
+    #: **满分全局缩放**（2026-12-14 口径 B）。`_full_value` 最后乘它：
+    #:
+    #:     满分 = 番数 × 和率 × `yaku_pph` × 偏好 × 本值
+    #:
+    #: `1.0` = 公式原值（总分约 4,077，是旧口径 511 的 7.97 倍）。只调量级时
+    #: 改这一个数，项与项之间的比例不动——对齐 `Weights.yaku` 用它，不要回去
+    #: 改 24 个字段。**还没扫过。**
+    yaku_pref_scale: float = 1.0
+
     #: 整体缩放：`yaku_value` 的返回值乘上它。**默认 1.0，不改变任何东西。**
     #:
     #: 存在的理由只有一个：**量级对齐的 A/B**。改判据形状（比如 `yaku_grad`
@@ -944,9 +953,6 @@ _PROB_CURVE: dict[str, tuple[tuple[float, float], ...]] = {
         (2.4021, 6.1287), (2.6374, 9.7032), (2.9930, 10.0746),
         (3.3698, 18.5980), (4.6840, 35.4582),
     ),
-    "小三元": (
-        (0.0081, 0.0000),
-    ),
     "一杯口": (
         (0.0000, 0.0000), (0.7795, 2.5500), (1.5590, 20.1755),
     ),
@@ -1013,7 +1019,7 @@ _PROB_B: dict[str, float] = {
     "断幺": 0.7798, "役牌": 0.2571, "混一色": 0.3835,
     "清一色": 0.2671, "对对和": 3.0243, "三色": 2.7225,
     "一通": 4.6346, "混全带": 6.3809, "纯全带": 4.3849,
-    "七对子": 0.4440, "小三元": 0.0000, "一杯口": 0.2177,
+    "七对子": 0.4440, "一杯口": 0.2177,
     "平和": 0.1505, "三暗刻": 2.7051, "国士": 3.8980,
     "大三元": 7.7847,
     #: **四暗刻这一项只为表对称**（`yaku_prob` 那条路只认 `_PROB5`，不认四暗刻）。
@@ -1032,6 +1038,44 @@ _PROB_HAN: dict[str, int] = {
     "对对和": 2, "三色": 2, "一通": 2, "混全带": 2,
     "纯全带": 3, "七对子": 2, "一杯口": 1, "平和": 1,
     "三暗刻": 2, "国士": 13, "大三元": 13, "四暗刻": 13,
+    #: **2026-12-14 扩到 24 项**（口径 B）：原来走 raw 的 8 项也进 `yaku_pph`
+    #: 路线。它们没有成役率曲线（语料里成役 0~39 次，`MIN_HITS=30` 标不出来），
+    #: 形状由 `yaku_parts` 的加和进度直接给，见 `_score_prog`。
+    "小三元": 2, "混老头": 2, "三色同刻": 2,
+    "清老头": 13, "小四喜": 13, "大四喜": 13, "字一色": 13, "绿一色": 13,
+}
+
+#: 满进度**听牌后和率**的基准（2026-12-14 用户口径 B）。
+#:
+#: 用户：「除四暗刻外的和率系数均定 70%，四暗刻 30%」。四暗刻必须自摸，
+#: 满进度成率只有别人的 3/7，所以单独折半。缺省 0.70，这张表只列偏离它的项。
+#:
+#: **这是初步标定**（用户：「和率 70% 只是初步标定，后续还可以视测试情况调整
+#: 单独数值」）——要改单项直接往表里加，不用动 `_score`。
+_WIN_RATE: dict[str, float] = {
+    "四暗刻": 0.30,
+}
+_WIN_RATE_DEFAULT: float = 0.70
+
+#: 役种**偏好系数**（2026-12-14 用户给的四条满分关系反解出来的）。
+#:
+#: 和率统一之后，满分只由「番数 × 偏好」决定，四条关系精确成立：
+#:
+#:     三色 = 一通 × 1.4                        2 × 1.4 = 2.8 番当量
+#:     对对和 = 混一色                          2 × 1.5 = 3
+#:     混老头 = 三色同刻 = 小三元 = 清一色        2 × 3.0 = 6
+#:     所有役满 = 国士                          13 × 1.0（四暗刻靠 `_WIN_RATE`）
+#:
+#: 缺省 1.0 = 原样按番数；表里只列偏离的项。
+_YAKU_PREF: dict[str, float] = {
+    "三色": 1.4,
+    "对对和": 1.5,
+    "混老头": 3.0,
+    "三色同刻": 3.0,
+    "小三元": 3.0,
+    #: 四暗刻：和率只有 0.30（别人的 3/7），要追平国士满分就得把这一刀补回来。
+    #: 这不是「偏好」，是「四暗刻必须自摸」的折算——`_WIN_RATE` 降多少，这里乘回来。
+    "四暗刻": 0.70 / 0.30,
 }
 
 #: `yaku_prob` 那条老路**只认这 5 项**（0.9.116 定的口径）。
@@ -1080,21 +1124,49 @@ def _prob_score(key: str, raw: float) -> float:
 def _score(key: str, raw: float, c: "PotentialConfig") -> float:
     """一项的最终分。**三条路，优先级从高到低**：
 
-    1. `yaku_pph > 0` 且该项在 `_PROB_HAN` / `_PROB_CURVE` 里 →
-       `番数 × P(x) × pph`。这是「完整拆维度」：跨项比例由**番数**定，
-       不再是 `_PROB_B` 那种逐项自由缩放。
+    1. `yaku_pph > 0` 且该项有曲线 →
+       `满分值 × (P(x) / P(满分))`。**2026-12-14 口径 B**：曲线只当形状
+       （归一化到 0~1），满分由 `番数 × 和率 × 偏好` 给（见 `_full_value`）。
+       跨项比例由番数和偏好定，不再是 `_PROB_B` 那种逐项自由缩放。
     2. `yaku_prob` → `_PROB_B × P(x)`（0.9.116 那套，默认关）。
     3. 都不是 → 返回 `raw`，即老分值。
 
-    没曲线的项无论开关如何都走第 3 条——它们成役率太低，P 估不出来。
+    没曲线的 8 项不走这里，走 `_score_prog`（形状 = 加和进度）。
     """
     if c.yaku_pph > 0.0 and key in _PROB_HAN:
-        return _PROB_HAN[key] * _prob_pct(key, raw) / 100.0 * c.yaku_pph
+        curve = _PROB_CURVE.get(key)
+        if curve and curve[-1][1] > 0.0:
+            return _full_value(key, c) * (_prob_pct(key, raw) / curve[-1][1])
+        return raw
     if c.yaku_prob and key in _PROB5:
         return _prob_score(key, raw)
     return raw
 
 
+def _full_value(key: str, c: "PotentialConfig") -> float:
+    """满进度时这一项值多少分（`yaku_pph` 路线）。
+
+    `番数 × 和率 × pph × 偏好 × 全局缩放`。`yaku_pref_scale` 是量级旋钮：
+    只整体平移，不动项与项之间的比例（对齐 `Weights.yaku` 时用它，
+    替掉「改每一个字段」）。
+    """
+    return (_PROB_HAN[key]
+            * _WIN_RATE.get(key, _WIN_RATE_DEFAULT)
+            * c.yaku_pph
+            * _YAKU_PREF.get(key, 1.0)
+            * c.yaku_pref_scale)
+
+
+def _score_prog(key: str, prog: float, c: "PotentialConfig",
+                fallback: float) -> float:
+    """**没有成役率曲线**的 8 项的最终分（2026-12-14 口径 B）。
+
+    `prog` 是加和进度（0~1）；`yaku_pph > 0` 时满分是 `_full_value(key)`，
+    否则退回 `fallback`（老分值 × 进度），老路径逐字不变。
+    """
+    if c.yaku_pph > 0.0 and key in _PROB_HAN:
+        return _full_value(key, c) * max(0.0, min(1.0, prog))
+    return fallback
 def _t_of(n: int) -> float:
     """幺九 n 枚时断幺的「麻烦系数」。二次递减，8 枚以上压到 0。"""
     return max(0.0, 1.0 - 0.015 * n * (n + 1))
@@ -2287,10 +2359,12 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                         else 0.0)
             if coef > 0.0:
                 base = c.chanta * coef
-                out["混全带"] = base
+                #: 2026-12-14 口径 B：这两项有曲线，接 `_score` 吃满分公式。
+                out["混全带"] = _score("混全带", base, c)
                 if not any(t >= _Z for t in tiles):
-                    out["纯全带"] = base * (c.junchan_extra
-                                            / max(1e-9, c.chanta))
+                    out["纯全带"] = _score(
+                        "纯全带",
+                        base * (c.junchan_extra / max(1e-9, c.chanta)), c)
 
     # ── 七对子 ──
     #:
@@ -2335,8 +2409,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         #: **2026-12-14 改加和口径**（用户定）：三种三元牌按 刻子 30 / 对子 6 /
         #: 单张 1 计点，分母 79——2 刻 + 1 对 = 66 就成役，用大三元那条 /90
         #: 会让成役态只拿 73%。「79 取 69 与 90 的中点周边」是用户原话。
-        out["小三元"] = c.shousangen * min(
-            1.0, _triple_sum(counts_all3, DRAGONS, c) / c.shousangen_full_pts)
+        _v3 = min(1.0, _triple_sum(counts_all3, DRAGONS, c)
+                  / c.shousangen_full_pts)
+        out["小三元"] = _score_prog("小三元", _v3, c, c.shousangen * _v3)
 
     # ── 一杯口 ──
     #:
@@ -2460,7 +2535,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                         _ph *= c.grp_bonus
                     _ph = min(1.0, _ph / (1.0 + _mid_rival_cost(
                         counts_all_h, dora, c)))
-                    out["混老头"] = c.honroutou * _drop(_ph, c.yaku_drop_k)
+                    _vh = _drop(_ph, c.yaku_drop_k)
+                    out["混老头"] = _score_prog(
+                        "混老头", _vh, c, c.honroutou * _vh)
             elif mid / n_all <= _OLD_HONROUTOU_MID_MAX:
                 out["混老头"] = c.honroutou * prog
 
@@ -2492,7 +2569,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                     _pc *= c.grp_bonus
                 _pc = min(1.0, _pc / (1.0 + _mid_rival_cost(
                     counts_all_c, dora, c) + 0.5 * _honor_cost(counts_all_c)))
-                out["清老头"] = c.chinroutou * _drop(_pc, c.yaku_drop_k)
+                _vc = _drop(_pc, c.yaku_drop_k)
+                out["清老头"] = _score_prog(
+                    "清老头", _vc, c, c.chinroutou * _vc)
         else:
             gp_c = _grp_prog(counts13, _YAOCHU_NUM, need, c)
             if _mid_count(tiles) == 0 and not any(t >= _Z for t in tiles):
@@ -2524,7 +2603,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                     _pt *= c.grp_bonus
                 _pt = min(1.0, _pt / (1.0 + _mid_rival_cost(
                     counts_all_t, dora, c)))
-                out["字一色"] = c.tsuuiisou * _drop(_pt, c.yaku_drop_k)
+                _vt = _drop(_pt, c.yaku_drop_k)
+                out["字一色"] = _score_prog(
+                    "字一色", _vt, c, c.tsuuiisou * _vt)
         elif n_num == 0:
             gp_t = _grp_prog(counts13, range(_Z, _Z + 7), need, c)
             if gp_t > 0.0:
@@ -2565,7 +2646,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
             #: 666s + 88s 会被压到 0.15 分（满分 12）。这条和四色役共用口径的
             #: 唯一例外，用户 2026-12-14 单独给了顺子 20 的计法，这里跟着特殊。
             _pr = min(1.0, _gpr / c.grp_full_pts)
-            out["绿一色"] = c.ryuuiisou * _drop(_pr, c.yaku_drop_k)
+            _vr = _drop(_pr, c.yaku_drop_k)
+            out["绿一色"] = _score_prog(
+                "绿一色", _vr, c, c.ryuuiisou * _vr)
         elif n_off_r == 0:
             gp_r = _grp_prog(counts13, _GREEN, need, c)
             if gp_r > 0.0:
@@ -2588,18 +2671,10 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
             _best_k = max(
                 _best_k, _triple_sum(combined_k, (r, 9 + r, 18 + r), c))
         _pc = min(1.0, _best_k / c.sanshoku_doukou_full_pts)
-        #: **`yaku_grad` 只压最远的那一档**（2026-12-10 17:5x）。非零样本 44,684
-        #: 个，最高桶成役率只有 **0.72%**，而这一项给 3.0 分，是 19 项里「分值 /
-        #: 成役率」第二虚高的（第一是混老头）。
-        #:
-        #: **不能用整套 `_drop`。** 试过：压全部三档之后区分度 +0.955 → +0.365
-        #: （**−62%**）——原因和混全带那种连续进度不同，这三档是**离散的事实分级**
-        #: （三门齐 / 两门齐 / 一门 + 两对），压 0.5 档等于说「两门齐也才值四分之一」，
-        #: 而它离成役只差一门。所以只动最远的 0.3 档：那一档要在两门各摸两张才成，
-        #: 0.9 分（满分的三成）确实给高了，压到 0.09。0.5 / 1.0 两档原样。
-        if c.yaku_grad and _pc == 0.3:
-            _pc = _drop(_pc, c.yaku_drop_k)
-        out["三色同刻"] = c.sanshoku_doukou * _pc
+        #: **2026-12-14 起档位合并成一条加和**（30/6/1 除 90），不再有「只压
+        #: 最远那一档」的 `_drop`——那套是离散三档时代的补丁，加和口径下没有档了。
+        out["三色同刻"] = _score_prog(
+            "三色同刻", _pc, c, c.sanshoku_doukou * _pc)
 
     # ── 三暗刻 / 四暗刻 ──
     #:
@@ -2676,7 +2751,7 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         if kinds >= _lim:
             mid = _mid_count(tiles)
             prog = (kinds / 13.0) / (1.0 + c.kokushi_mid_damp * mid)
-            out["国士"] = c.kokushi * prog
+            out["国士"] = _score("国士", c.kokushi * prog, c)
 
     # ── 大三元 ──
     #:
@@ -2692,8 +2767,8 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
             counts_ds[t] += 1
         #: **2026-12-14 与小三元共用同一条加和进度**（用户定：「大小三元…
         #: 的判定为三种所需牌进度加和」），分母 /90（3 刻满）。
-        out["大三元"] = c.daisangen * min(
-            1.0, _triple_sum(counts_ds, DRAGONS, c) / c.dragon_full_pts)
+        out["大三元"] = _score("大三元", c.daisangen * min(
+            1.0, _triple_sum(counts_ds, DRAGONS, c) / c.dragon_full_pts), c)
 
     # ── 小四喜 / 大四喜 ──
     #:
@@ -2732,6 +2807,6 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         if _pws > 0.0 and all(
                 counts_ws[t] >= 2 for t in range(_Z, _Z + 4)):
             _pws = min(1.0, _pws * c.shousuushii_daisuushii_bonus)
-        out["小四喜"] = c.shousuushii * _pws
+        out["小四喜"] = _score_prog("小四喜", _pws, c, c.shousuushii * _pws)
 
     return out

@@ -22,7 +22,7 @@
 | 项       | 值                                                                                                   |
 | -------- | ---------------------------------------------------------------------------------------------------- |
 | 代码快照 | `开发记录.md` **0.9.234**；`all` 含 planner 和 `value` depth 1                                       |
-| 自测     | **1,686 项 / 26 文件**（`python run_tests.py`，约 16 秒）                                            |
+| 自测     | **1,694 项 / 26 文件**（`python run_tests.py`，约 16 秒）                                            |
 | 回归冒烟 | **四席全 `all` 的 40 半庄**（`quad.py --n 40 all all all all`）；引擎判非法 **0** / 决策层异常 **0** |
 
 **日常验收只有两条：`run_tests.py` + 四席全 `all` 的 40 半庄冒烟。** 0.9.219 起线上每半庄随机 `speed_weight` 1.35~1.80，「逐位不变」不再复现（0.9.229 定口径）；冒烟只回答「跑得完、非法 0、异常 0」，不判强弱——判强弱走 `duel.py` / `quad.py`。`simple.py 150` 只看崩不崩（模块档位 0.9.231 已删）。
@@ -60,7 +60,7 @@ tools/                 可以独立跑的脚本
   game/   corpus/      对局与基准 / 牌谱转换
   tune/   check/       扫参与标定 / 探针与四道闸
   live/   train/       线上壳（riichi.dev）/ 环境检查
-tests/                 自测，26 个文件 1,686 项（入口 `run_tests.py`）
+tests/                 自测，26 个文件 1,694 项（入口 `run_tests.py`）
 牌谱/                  人类语料 + 引擎生成的 mjai
   human_new/           **16,713 份天凤半庄 .mjlog = 当前语料**（读之前要先转写）
 牌谱真/                从人类语料抽 1,500 份转成的 mjai（标定、回放）
@@ -124,7 +124,7 @@ python tools\check\check_hand.py "22334455m234s234p" 3m ron
 python tools\check\build_table.py                 # 重建向听表（约 100 秒）
 
 # ── 四道闸（分开跑，run_tests 不含后三道） ──
-python run_tests.py                        # 自测：1,686 项 / 26 文件，约 16 秒
+python run_tests.py                        # 自测：1,694 项 / 26 文件，约 16 秒
 python tools\check\audit_docs.py           # 文档里的参数值 vs 代码默认值
 python tools\check\fmt_md_tables.py --check  # md 表格按显示宽度对齐，要 0 块待修
 python tools\check\audit_knobs.py --strict   # 新配置类有没有 `--set` 出口

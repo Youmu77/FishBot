@@ -1075,11 +1075,18 @@ def main() -> int:
     #: 串了不会报错，只会让之前所有 `yaku_prob` 的 A/B 悄悄作废。
     check("`_PROB5` 都在 `_PROB_CURVE` 里",
           sorted(k for k in _pot._PROB5 if k not in _pot._PROB_CURVE), [])
-    check("`_PROB_HAN` 都在 `_PROB_CURVE` 里",
-          sorted(k for k in _pot._PROB_HAN if k not in _pot._PROB_CURVE), [])
+    #: 2026-12-14 扩到 24 项（口径 B）：16 项有曲线（走 `_score`），8 项没有
+    #: （走 `_score_prog`，形状 = 加和进度）。两边不许交叉，也不许有第三类。
+    check("有曲线的项都在 `_PROB_HAN` 里",
+          sorted(k for k in _pot._PROB_CURVE if k not in _pot._PROB_HAN), [])
+    check("没曲线的 8 项 = `_PROB_HAN` − `_PROB_CURVE`",
+          sorted(k for k in _pot._PROB_HAN if k not in _pot._PROB_CURVE),
+          sorted(["小三元", "混老头", "三色同刻", "清老头",
+                  "小四喜", "大四喜", "字一色", "绿一色"]))
     check("`_PROB5` 是 `_PROB_HAN` 的子集",
           sorted(k for k in _pot._PROB5 if k not in _pot._PROB_HAN), [])
-    check("`_PROB_HAN` 有 16 项", len(_pot._PROB_HAN), 16)
+    check("`_PROB_HAN` 有 24 项（全部 `YAKU_KEYS`）",
+          len(_pot._PROB_HAN), 24)
     #: 番数要和 `_YAKU_HAN` 对得上——那张表是 `route_cost` 的口径，两处漂了就是
     #: 「潜力分按 2 番算、丢失番数按 3 番算」，两边都不报错。三暗刻 / 四暗刻
     #: 不在那张表里（它们不走 `route_cost`），按天凤规单写。
@@ -1116,19 +1123,46 @@ def main() -> int:
     check("`yaku_pph=0` 时 `_score` 原样返回 raw",
           [_pot._score(k, 1.234, _off) for k in _pot.YAKU_KEYS],
           [1.234] * len(_pot.YAKU_KEYS))
-    #: 开着时：有曲线的 16 项走公式，其余 8 项仍然原样返回。
     _on = PotentialConfig(yaku_pph=38.521)
-    check("`yaku_pph>0` 时没有曲线的项仍然原样",
-          [_pot._score(k, 1.234, _on) for k in _pot.YAKU_KEYS
-           if k not in _pot._PROB_HAN],
-          [1.234] * (len(_pot.YAKU_KEYS) - len(_pot._PROB_HAN)))
-    check("`yaku_pph>0` 时 16 项都不再返回 raw",
-          [k for k in _pot._PROB_HAN
-           if _pot._score(k, 1.234, _on) == 1.234], [])
+    #: 没曲线的 8 项**不走 `_score`**（`_score` 对它们返回 raw），由 `_score_prog` 接。
+    check("`yaku_pph>0` 时无曲线项的 `_score` 仍原样（它们走 `_score_prog`）",
+          [_pot._score(k, 1.234, _on) for k in _pot._PROB_HAN
+           if k not in _pot._PROB_CURVE],
+          [1.234] * len([k for k in _pot._PROB_HAN
+                         if k not in _pot._PROB_CURVE]))
+    check("`_score_prog`：`yaku_pph=0` 退回 fallback",
+          _pot._score_prog("混老头", 0.5, PotentialConfig(yaku_pph=0.0), 1.5),
+          1.5)
+    check("`_score_prog`：开着时 = 满分 × 进度",
+          round(_pot._score_prog("混老头", 0.5, _on, 0.0), 6),
+          round(_pot._full_value("混老头", _on) * 0.5, 6))
+    #: ── 口径 B 的四条满分关系（2026-12-14 用户口径）──
+    #:
+    #: 和率统一 0.70（四暗刻 0.30）之后，满分 = 番 × 和率 × pph × 偏好，
+    #: 四条关系必须精确成立；`yaku_pref_scale` 只整体缩放、不影响比值。
+    _F = {k: _pot._full_value(k, _on) for k in _pot._PROB_HAN}
+    check("满分：三色 = 一通 × 1.4",
+          round(_F["三色"] / _F["一通"], 9), 1.4)
+    check("满分：对对和 = 混一色",
+          round(_F["对对和"] / _F["混一色"], 9), 1.0)
+    check("满分：混老头 = 三色同刻 = 小三元 = 清一色",
+          [round(_F[k] / _F["清一色"], 9)
+           for k in ("混老头", "三色同刻", "小三元")], [1.0, 1.0, 1.0])
+    check("满分：役满全部 = 国士",
+          [round(_F[k] / _F["国士"], 9)
+           for k in ("大三元", "四暗刻", "清老头", "小四喜",
+                     "大四喜", "字一色", "绿一色")], [1.0] * 7)
+    _scaled = PotentialConfig(yaku_pph=38.521, yaku_pref_scale=0.5)
+    check("`yaku_pref_scale` 只整体缩放，不动比值",
+          round(_pot._full_value("三色", _scaled)
+                / _pot._full_value("一通", _scaled), 9), 1.4)
+    check("`yaku_pph>0` 时有曲线的 16 项都不再返回 raw",
+          [k for k in _pot._PROB_HAN if k in _pot._PROB_CURVE
+           and _pot._score(k, 1.234, _on) == 1.234], [])
     #: pph 是乘性的：同一 raw 下，`pph` 翻倍分就翻倍。
     _twice = PotentialConfig(yaku_pph=38.521 * 2)
     check("`pph` 翻倍 → 分值翻倍",
-          [k for k in _pot._PROB_HAN
+          [k for k in _pot._PROB_HAN if k in _pot._PROB_CURVE
            if abs(_pot._score(k, 1.234, _twice)
                   - 2 * _pot._score(k, 1.234, _on)) > 1e-9], [])
 
@@ -1145,8 +1179,11 @@ def main() -> int:
     _h_on = parts(_H3, yaku_grad=True, yaku_pph=38.372)
     check("3 暗刻手牌：`yaku_pph=0` 时四暗刻还是 9（旧行为逐字不变）",
           round(_h_off["四暗刻"], 6), 9.0)
-    check("3 暗刻手牌：开着时四暗刻 = 13 × 0.1743% × 38.372",
-          round(_h_on["四暗刻"], 4), round(13 * 0.1743 / 100 * 38.372, 4))
+    #: 口径 B（2026-12-14）之后：满分 = 番 × 和率 × pph × 偏好，四暗刻 = 13 ×
+    #: 0.30 × 38.372 × (0.70/0.30) = 349.185；曲线只给形状（0.1743 / 8.0088）。
+    check("3 暗刻手牌：开着时四暗刻 = 满分 × (0.1743/8.0088)",
+          round(_h_on["四暗刻"], 4),
+          round(13 * 0.30 * 38.372 * (0.70 / 0.30) * (0.1743 / 8.0088), 4))
     #: 方向断言：3 暗刻手上，三暗刻已经值 4 分左右，四暗刻不能反超——
     #: 反超就是「给幻想记资产」，而那正是 2x2 实验里 `suuankou_groups_min >= 3`
     #: 亏掉 5.4 奖励的原因。
