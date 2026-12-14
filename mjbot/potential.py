@@ -267,6 +267,45 @@ class PotentialConfig:
     #: 0.87 对 0.35，差 2.5 倍。
     honroutou_pair_w: float = 0.35
 
+    #: ── 三种牌「点值加和」口径（2026-12-14 用户定）──
+    #:
+    #: 大三元 / 小三元 / 三色同刻：三种所需牌各自按 **刻子 30 / 对子 6 / 单张 1**
+    #: 计点，加和就是进度分子。大三元、三色同刻除 90（3 刻满），小三元除 79
+    #: ——它 2 刻 + 1 对（66 分）就成役，用 /90 会让成役态只拿 73%，用户定的
+    #: 「69 与 90 的中点周边」。
+    triple_trip_pts: float = 30.0
+    triple_pair_pts: float = 6.0
+    triple_single_pts: float = 1.0
+    dragon_full_pts: float = 90.0
+    shousangen_full_pts: float = 79.0
+    sanshoku_doukou_full_pts: float = 90.0
+
+    #: ── 四色役的「组点加和」口径（2026-12-14 用户定）──
+    #:
+    #: 混老头 / 清老头 / 字一色 / 绿一色：符合条件的牌各自按 **刻子 20 / 对子 5 /
+    #: 单张 1** 计点，`prog = 加和 / 85`（4 刻 + 1 对）。刻子 + 对子到 4 组时
+    #: **再 × 1.8**：4 组 = 3 刻 + 1 对（混老头的听牌态）或 4 刻 + 雀头，该顶到
+    #: 满分；不加这条，3 刻 + 1 对只有 0.76。
+    #:
+    #: **中张干扰只扣成形的结构**（面子 / 两面搭子 / 宝牌）——用户 2026-12-14：
+    #: 「不需要中张占比惩罚，仅惩罚中张两面搭子、面子或宝牌即可」。孤张中张
+    #: 不扣，它随时能打掉，和 `_honor_cost(pairs_only=True)` 同一个道理。
+    grp_trip_pts: float = 20.0
+    grp_pair_pts: float = 5.0
+    grp_single_pts: float = 1.0
+    grp_full_pts: float = 85.0
+    grp_bonus: float = 1.8
+    grp_bonus_groups: int = 4
+    #: 绿一色的顺子（234s 全绿）按一组记：和刻子同权 20。
+    ryuuiisou_run_pts: float = 20.0
+    grp_mid_mianzi_cost: float = 2.0
+    grp_mid_ryanmen_cost: float = 1.0
+    grp_mid_dora_cost: float = 1.5
+
+    #: 大四喜的加成（2026-12-14 用户定）：「大四喜和小四喜档位共线」——四种风牌
+    #: 在手牌 + 副露里各至少 2 张时，小四喜的进度 **× 1.1**，不新增 `大四喜` 项。
+    shousuushii_daisuushii_bonus: float = 1.1
+
     #: 三色同刻（2 番）。和 `sanshoku` 同一套档位，但看的是**刻子**不是顺子。
     #: 少见得多（要同数字三门各三张），值却只高一线。
     sanshoku_doukou: float = 3.0
@@ -1373,7 +1412,88 @@ def _grp_prog(counts, kinds, need: int, c: PotentialConfig) -> float:
     return min(1.0, (trips + c.honroutou_pair_w * pairs) / (need + 1))
 
 
-def _honor_cost(counts) -> float:
+def _triple_sum(counts, kinds, c: "PotentialConfig") -> float:
+    """三种牌的「点值加和」：刻子 30 / 对子 6 / 单张 1。
+
+    大三元 / 小三元 数三种三元牌，三色同刻数同一 rank 的三门，共用这一条。
+    2026-12-14 用户口径——原来这两项各有一套离散档位，现在统一成加和。
+    """
+    s = 0.0
+    for t in kinds:
+        n = counts[t]
+        if n >= 3:
+            s += c.triple_trip_pts
+        elif n == 2:
+            s += c.triple_pair_pts
+        elif n == 1:
+            s += c.triple_single_pts
+    return s
+
+
+def _grp_points(counts, kinds, c: "PotentialConfig",
+                n_runs: int = 0) -> tuple[float, int]:
+    """四色役的「组点加和」：刻子 20 / 对子 5 / 单张 1，返回 (点值, 组数)。
+
+    `n_runs` 是已经提取出来的顺子组数（绿一色专用，每组记
+    `ryuuiisou_run_pts`）——顺子**不并进组数**，因为 1.8x 奖励的条件是
+    「对子 + 刻子 >= 4 组」（用户 2026-12-14 原话）。
+    """
+    s = n_runs * c.ryuuiisou_run_pts
+    groups = 0
+    for t in kinds:
+        n = counts[t]
+        if n >= 3:
+            s += c.grp_trip_pts
+            groups += 1
+        elif n == 2:
+            s += c.grp_pair_pts
+            groups += 1
+        elif n == 1:
+            s += c.grp_single_pts
+    return s, groups
+
+
+def _mid_rival_cost(counts, dora, c: "PotentialConfig") -> float:
+    """四色役的**中张干扰阻力**（2026-12-14 用户口径）。
+
+    用户原话：「不需要中张占比惩罚，仅惩罚中张两面搭子、面子或宝牌即可」。
+
+    所以只数**已经成形的中张结构**，孤张中张不扣——它随时能打掉，和
+    `_honor_cost(pairs_only=True)` 里「孤张字牌不计阻力」是同一个道理：
+
+        成形面子（顺子 / 刻子）  `grp_mid_mianzi_cost`（默认 2.0）
+        两面搭子（23~78）        `grp_mid_ryanmen_cost`（默认 1.0）
+        中张宝牌                 `grp_mid_dora_cost`（默认 1.5 / 张）
+
+    「中张」= 数牌 2~8。顺子只在三张都落在 2~8 时计入（123 / 789 不算），
+    搭子只在两张都在 2~8 且不是边张时计入。`counts` 要**含副露**。
+    """
+    cost = 0.0
+    for t in range(_Z):
+        if 0 < t % 9 < 8 and counts[t] >= 3:
+            cost += c.grp_mid_mianzi_cost
+    for base in (0, 9, 18):
+        rest = [counts[base + i] for i in range(9)]
+        # 成形顺子：起点 2~6（234 到 678），三张全在中张区间
+        for i in range(1, 6):
+            while rest[i] >= 1 and rest[i + 1] >= 1 and rest[i + 2] >= 1:
+                rest[i] -= 1
+                rest[i + 1] -= 1
+                rest[i + 2] -= 1
+                cost += c.grp_mid_mianzi_cost
+        # 两面搭子：23 / 34 / 45 / 56 / 67 / 78
+        for i in range(1, 7):
+            while rest[i] >= 1 and rest[i + 1] >= 1:
+                rest[i] -= 1
+                rest[i + 1] -= 1
+                cost += c.grp_mid_ryanmen_cost
+    if dora:
+        cost += c.grp_mid_dora_cost * sum(
+            counts[t] for t in range(_Z) if 0 < t % 9 < 8 and t in dora)
+    return cost
+
+
+def _honor_cost(counts, pairs_only: bool = False) -> float:
     """字牌对「一张字牌都不许有」这条路线的**阻力**，不是布尔。
 
     用户 2026-12-10 18:0x 点破的那个区分：
@@ -1404,7 +1524,8 @@ def _honor_cost(counts) -> float:
         elif n == 2:
             cost += 2.2
         elif n == 1:
-            cost += 1.0
+            if not pairs_only:
+                cost += 1.0
     return cost
 
 
@@ -1757,8 +1878,8 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
 
     # ── 断幺 ──
     #:
-    #: `danyao_raw` 留着给混全带当门禁用（见下面的 `out["断幺"] < 2.0`）——换刻度
-    #: 之后 `out["断幺"]` 的量纲变了，拿它当门禁会让混全带突然放宽。
+    #: `danyao_raw` 只是断幺自己的中间量。**2026-12-14 起混全带不再用它当门禁**
+    #: （那条 `danyao_raw < 2.0` 已删，见 `chanta` 段）。
     danyao_raw = 0.0
     if c.danyao_a and need > 0:
         n_yao = sum(1 for t in tiles if t in YAOCHU)
@@ -1951,7 +2072,8 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                 counts_all_z[t] += 1
             prog_c = max(0.0, (best / len(tiles) - lo) / (1.0 - lo))
             prog_c /= 1.0 + c.honitsu_off_run * _run_strength(off)
-            prog_c /= 1.0 + c.chinitsu_honor_cost * _honor_cost(counts_all_z)
+            #: 2026-12-14：清一色的字牌阻力**只数成对的**（孤张不算）——用户指令。
+            prog_c /= 1.0 + c.chinitsu_honor_cost * _honor_cost(counts_all_z, pairs_only=True)
             prog_c *= _time_ok(len(tiles) - best, turn, c)
             cch = c.chinitsu_extra * _drop(prog_c, 2.0 * c.yaku_drop_k)
             out["清一色"] = max(cch - pen,
@@ -2137,8 +2259,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     #: **中张刻子一票否决**（2026-12-12，见 `_chanta_dead`）。它和 `danyao_raw`
     #: 那道门禁不是一回事：断幺低只说「还没往那边走」，中张刻子是「这一组
     #: 面子永远不合格」——前者影响非零率，后者决定这条路存不存在。
-    if (c.chanta and need > 0 and danyao_raw < 2.0
-            and not _chanta_dead(counts13)):
+    #: **2026-12-14 去掉「断幺 raw < 2.0」门禁**（用户指令）：只保留 `_chanta_dead`
+    #: 那条「手里有中张刻子 → 混全带已死」的硬判。断幺 raw 高不等于混全带走不通。
+    if c.chanta and need > 0 and not _chanta_dead(counts13):
         groups = _yao_groups(counts13)
         if groups > 0:
             prog = min(1.0, groups / need)
@@ -2209,12 +2332,11 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         counts_all3 = list(counts13)
         for t in meld_tiles or ():
             counts_all3[t] += 1
-        trips = sum(1 for t in DRAGONS if counts_all3[t] >= 3)
-        pairs3 = sum(1 for t in DRAGONS if counts_all3[t] == 2)
-        if trips >= 2:
-            out["小三元"] = c.shousangen * (1.0 if pairs3 >= 1 else 0.6)
-        elif trips >= 1 and pairs3 >= 1:
-            out["小三元"] = c.shousangen * 0.3
+        #: **2026-12-14 改加和口径**（用户定）：三种三元牌按 刻子 30 / 对子 6 /
+        #: 单张 1 计点，分母 79——2 刻 + 1 对 = 66 就成役，用大三元那条 /90
+        #: 会让成役态只拿 73%。「79 取 69 与 90 的中点周边」是用户原话。
+        out["小三元"] = c.shousangen * min(
+            1.0, _triple_sum(counts_all3, DRAGONS, c) / c.shousangen_full_pts)
 
     # ── 一杯口 ──
     #:
@@ -2323,33 +2445,22 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
             mid = _mid_count(tiles)
             prog = 1.0 - mid / n_all
             if c.yaku_grad:
-                #: **`yaku_grad` 开着时重写进度。** 老版的 `1 − 中张占比` 在门禁内
-                #: 恒 ≥ 0.75（中张最多 25%），等于**过门禁就白拿三大半**——而实测
-                #: 5,205 个非零样本里成役率是 **0.00%**（每一个桶都是 0），
-                #: 是 19 项里唯一彻底没有区分度的一项。
-                #:
-                #: 混老头 = 混全带 + 一张中张都没有，所以真进度是「幺九字牌的组数」
-                #: 乘「没有中张」两件事的**乘积**，不是中张少到什么程度。
-                #:
-                #: **中张不再是一道 25% 的硬门禁**（用户 2026-12-10 18:0x：
-                #: 「结构性门禁是和牌的门禁，不一定是做牌的门禁」）。「一张中张都
-                #: 不许有」是和牌时的条件；做牌途中手里有四张中张完全正常，它们
-                #: 会一张张被打掉。硬切等于把「现在中张多、后来清干净了」的手牌
-                #: 判成 0——而那正是这条路上最常见的形态。改成乘 `(1 − 中张占比)`，
-                #: 多的手牌自然分数低，但不是 0。
-                #: **三对起赋分**（用户 17:5x）。混老头要 4 刻 + 1 雀头 = 5 组，
-                #: 连三组都没有就是另一手牌。这一条是**素材下限**，不是和牌条件，
-                #: 所以保留为硬门槛。
-                #:
-                #: **为什么不用 `_yao_groups`**：它把「朝幺九的顺子搭子」也算成
-                #: 组数（123、12、89 各计权），而混老头一张顺子都不许有。
-                #:
-                #: 组数 → 进度的换算是 `_grp_prog`（刻子算 1、对子算 0.35），
-                #: 四项四色役共用。混老头的「在线牌」就是 `YAOCHU` 本身
-                #: （它的定义已含全部字牌），**不要再并 `range(_Z, _Z+7)`**。
-                gp = _grp_prog(counts13, YAOCHU, need, c)
-                if gp > 0.0:
-                    out["混老头"] = c.honroutou * _drop(gp * prog, c.yaku_drop_k)
+                #: **2026-12-14 改「组点加和」口径**（用户定）：符合条件的牌
+                #: （幺九 + 字牌）各自按 刻子 20 / 对子 5 / 单张 1 计点、除 85；
+                #: 刻子 + 对子到 4 组再 ×1.8（3 刻 + 1 对就是混老头的听牌态）。
+                #: **干扰只扣成形的中张结构**（面子 / 两面搭子 / 宝牌），不再按
+                #: 中张占比——孤张中张随时能打掉，不该扣。
+                _gph, _gh = _grp_points(counts13, YAOCHU, c)
+                if _gh >= c.honroutou_pairs_min:
+                    counts_all_h = list(counts13)
+                    for t in meld_tiles or ():
+                        counts_all_h[t] += 1
+                    _ph = _gph / c.grp_full_pts
+                    if _gh >= c.grp_bonus_groups:
+                        _ph *= c.grp_bonus
+                    _ph = min(1.0, _ph / (1.0 + _mid_rival_cost(
+                        counts_all_h, dora, c)))
+                    out["混老头"] = c.honroutou * _drop(_ph, c.yaku_drop_k)
             elif mid / n_all <= _OLD_HONROUTOU_MID_MAX:
                 out["混老头"] = c.honroutou * prog
 
@@ -2366,18 +2477,27 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     #: 不一定是做牌的门禁」）。字牌按形态分级（`_honor_cost`），中张按占比。
     if c.chinroutou and need > 0:
         n_all_c = len(tiles)
-        gp_c = _grp_prog(counts13, _YAOCHU_NUM, need, c)
-        if c.yaku_grad and n_all_c:
-            if gp_c > 0.0:
-                counts_all_c = list(counts13)
-                for t in meld_tiles or ():
-                    counts_all_c[t] += 1
-                prog_c = gp_c * (1.0 - _mid_count(tiles) / n_all_c)
-                prog_c /= 1.0 + 0.5 * _honor_cost(counts_all_c)
-                out["清老头"] = c.chinroutou * _drop(prog_c, c.yaku_drop_k)
-        elif _mid_count(tiles) == 0 and not any(t >= _Z for t in tiles):
-            if gp_c > 0.0:
-                out["清老头"] = c.chinroutou * gp_c
+        counts_all_c = list(counts13)
+        for t in meld_tiles or ():
+            counts_all_c[t] += 1
+        if c.yaku_grad:
+            #: **2026-12-14 改「组点加和」口径**（用户定）：111 / 999 按
+            #: 刻子 20 / 对子 5 / 单张 1 计点、除 85，刻 + 对到 4 组再 ×1.8。
+            #: 干扰扣「成形的中张结构」+ 字牌阻力（清老头要求一张字牌都没有，
+            #: 字牌按形态分级仍由 `_honor_cost` 承担）。
+            _gpc, _gc = _grp_points(counts13, _YAOCHU_NUM, c)
+            if _gc >= c.honroutou_pairs_min:
+                _pc = _gpc / c.grp_full_pts
+                if _gc >= c.grp_bonus_groups:
+                    _pc *= c.grp_bonus
+                _pc = min(1.0, _pc / (1.0 + _mid_rival_cost(
+                    counts_all_c, dora, c) + 0.5 * _honor_cost(counts_all_c)))
+                out["清老头"] = c.chinroutou * _drop(_pc, c.yaku_drop_k)
+        else:
+            gp_c = _grp_prog(counts13, _YAOCHU_NUM, need, c)
+            if _mid_count(tiles) == 0 and not any(t >= _Z for t in tiles):
+                if gp_c > 0.0:
+                    out["清老头"] = c.chinroutou * gp_c
 
     # ── 字一色 ──
     #:
@@ -2389,13 +2509,24 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     #: `(1 − 数牌占比)`。做字一色的手牌开局往往有五六张数牌，它们会一张张打掉。
     if c.tsuuiisou and need > 0:
         n_all_t = len(tiles)
-        gp_t = _grp_prog(counts13, range(_Z, _Z + 7), need, c)
         n_num = sum(1 for t in tiles if t < _Z)
-        if c.yaku_grad and n_all_t:
-            if gp_t > 0.0:
-                prog_t = gp_t * (1.0 - n_num / n_all_t)
-                out["字一色"] = c.tsuuiisou * _drop(prog_t, c.yaku_drop_k)
+        counts_all_t = list(counts13)
+        for t in meld_tiles or ():
+            counts_all_t[t] += 1
+        if c.yaku_grad:
+            #: **2026-12-14 改「组点加和」口径**（用户定）：字牌按
+            #: 刻子 20 / 对子 5 / 单张 1 计点、除 85，刻 + 对到 4 组再 ×1.8。
+            #: 干扰扣「成形的中张结构」；数牌占比那道已经去掉（用户：不要占比惩罚）。
+            _gpt, _gt = _grp_points(counts13, range(_Z, _Z + 7), c)
+            if _gt >= c.honroutou_pairs_min:
+                _pt = _gpt / c.grp_full_pts
+                if _gt >= c.grp_bonus_groups:
+                    _pt *= c.grp_bonus
+                _pt = min(1.0, _pt / (1.0 + _mid_rival_cost(
+                    counts_all_t, dora, c)))
+                out["字一色"] = c.tsuuiisou * _drop(_pt, c.yaku_drop_k)
         elif n_num == 0:
+            gp_t = _grp_prog(counts13, range(_Z, _Z + 7), need, c)
             if gp_t > 0.0:
                 out["字一色"] = c.tsuuiisou * gp_t
 
@@ -2410,13 +2541,33 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     #: `(1 − 非绿占比)`。做绿一色的手牌开局几乎全是不绿的牌，它们会一张张打掉。
     if c.ryuuiisou and need > 0:
         n_all_r = len(tiles)
-        gp_r = _grp_prog(counts13, _GREEN, need, c)
         n_off_r = sum(1 for t in tiles if t not in _GREEN)
-        if c.yaku_grad and n_all_r:
-            if gp_r > 0.0:
-                prog_r = gp_r * (1.0 - n_off_r / n_all_r)
-                out["绿一色"] = c.ryuuiisou * _drop(prog_r, c.yaku_drop_k)
+        counts_all_r = list(counts13)
+        for t in meld_tiles or ():
+            counts_all_r[t] += 1
+        if c.yaku_grad:
+            #: **2026-12-14 改「组点加和」口径**（用户定，绿一色特殊）：
+            #: 234s 是**顺子**，先按每组 `ryuuiisou_run_pts`（= 刻子同权 20）
+            #: 挑出来，剩下的牌再按 刻子 20 / 对子 5 / 单张 1 计点、除 85。
+            #: 干扰扣「成形的中张结构」；非绿占比那道已经去掉。
+            _rest = list(counts13)
+            _runs = 0
+            while _rest[18 + 1] and _rest[18 + 2] and _rest[18 + 3]:
+                _rest[18 + 1] -= 1
+                _rest[18 + 2] -= 1
+                _rest[18 + 3] -= 1
+                _runs += 1
+            _gpr, _grm = _grp_points(_rest, _GREEN, c, _runs)
+            if _grm >= c.grp_bonus_groups:
+                _gpr *= c.grp_bonus
+            #: **绿一色不扣中张阻力**：它的有效牌（234s / 666s / 888s）本来就
+            #: 全在 2~8 区间，扣「中张面子」等于扣它自己的牌型——实测 234s×2 +
+            #: 666s + 88s 会被压到 0.15 分（满分 12）。这条和四色役共用口径的
+            #: 唯一例外，用户 2026-12-14 单独给了顺子 20 的计法，这里跟着特殊。
+            _pr = min(1.0, _gpr / c.grp_full_pts)
+            out["绿一色"] = c.ryuuiisou * _drop(_pr, c.yaku_drop_k)
         elif n_off_r == 0:
+            gp_r = _grp_prog(counts13, _GREEN, need, c)
             if gp_r > 0.0:
                 out["绿一色"] = c.ryuuiisou * gp_r
 
@@ -2429,18 +2580,14 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         combined_k = list(counts13)
         for t in meld_tiles or ():
             combined_k[t] += 1
-
-        def suits_at(rank: int, least: int) -> int:
-            return sum(1 for s in range(3)
-                       if combined_k[s * 9 + rank] >= least)
-
-        best3 = max(suits_at(r, 3) for r in range(9))
-        if best3 >= 2:
-            _pc = (best3 - 1) / 2.0
-        elif best3 == 1 and max(suits_at(r, 2) for r in range(9)) >= 2:
-            _pc = 0.3
-        else:
-            _pc = 0.0
+        #: **2026-12-14 改加和口径**（用户定）：「三色同刻的判定为三种所需牌
+        #: 进度加和」——同一个 rank 的三门各自按 刻子 30 / 对子 6 / 单张 1 计点，
+        #: 加和除 90，取点值最高的那个 rank（「取最好 rank」的老规矩不变）。
+        _best_k = 0.0
+        for r in range(9):
+            _best_k = max(
+                _best_k, _triple_sum(combined_k, (r, 9 + r, 18 + r), c))
+        _pc = min(1.0, _best_k / c.sanshoku_doukou_full_pts)
         #: **`yaku_grad` 只压最远的那一档**（2026-12-10 17:5x）。非零样本 44,684
         #: 个，最高桶成役率只有 **0.72%**，而这一项给 3.0 分，是 19 项里「分值 /
         #: 成役率」第二虚高的（第一是混老头）。
@@ -2543,16 +2690,10 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         counts_ds = list(counts13)
         for t in meld_tiles or ():
             counts_ds[t] += 1
-        trips_ds = sum(1 for t in DRAGONS if counts_ds[t] >= 3)
-        pairs_ds = sum(1 for t in DRAGONS if counts_ds[t] == 2)
-        prog_ds = 0.0
-        if trips_ds >= 3:
-            prog_ds = 1.0
-        elif trips_ds == 2:
-            prog_ds = 0.40 if pairs_ds else 0.20
-        elif trips_ds == 1 and pairs_ds:
-            prog_ds = 0.10
-        out["大三元"] = c.daisangen * prog_ds
+        #: **2026-12-14 与小三元共用同一条加和进度**（用户定：「大小三元…
+        #: 的判定为三种所需牌进度加和」），分母 /90（3 刻满）。
+        out["大三元"] = c.daisangen * min(
+            1.0, _triple_sum(counts_ds, DRAGONS, c) / c.dragon_full_pts)
 
     # ── 小四喜 / 大四喜 ──
     #:
@@ -2575,17 +2716,22 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
             counts_ws[t] += 1
         trips_ws = sum(1 for t in range(_Z, _Z + 4) if counts_ws[t] >= 3)
         pairs_ws = sum(1 for t in range(_Z, _Z + 4) if counts_ws[t] == 2)
-        if c.daisuushii and trips_ws >= 4:
-            out["大四喜"] = c.daisuushii
-        #: **大四喜和小四喜互斥**（规则上大四喜更高，不叠算）：四刻齐了就是
-        #: 大四喜，小四喜那一项不再给分。和混一色 ↔ 清一色那种「两条路叠加」
-        #: 不同——那两个是**并列**的路线，这两个是**同一条路的上下档**。
-        if c.shousuushii and trips_ws < 4:
-            if trips_ws == 3:
-                out["小四喜"] = c.shousuushii * (1.0 if pairs_ws >= 1 else 0.7)
-            elif trips_ws == 2:
-                out["小四喜"] = c.shousuushii * (0.30 if pairs_ws >= 1 else 0.20)
-            elif trips_ws == 1 and pairs_ws >= 1:
-                out["小四喜"] = c.shousuushii * 0.10
+        #: **2026-12-14 大四喜与小四喜「档位共线」**（用户定）：不再单独判
+        #: `trips >= 4`，两役共用同一套档位；四种风牌在手牌 + 自己副露里
+        #: **各至少 2 张**时，意味着四家都只差一碰——「存在大四喜可能」，
+        #: 档位分 **× `shousuushii_daisuushii_bonus`（1.1）**，不新增
+        #: `大四喜` 项（用户：「1.1x 直接按 c 处理，不新增项」）。
+        _pws = 0.0
+        if trips_ws >= 3:
+            #: 四刻齐（大四喜完成态）也归满档；3 刻时有对子才满档。
+            _pws = 1.0 if (pairs_ws >= 1 or trips_ws >= 4) else 0.7
+        elif trips_ws == 2:
+            _pws = 0.30 if pairs_ws >= 1 else 0.20
+        elif trips_ws == 1 and pairs_ws >= 1:
+            _pws = 0.10
+        if _pws > 0.0 and all(
+                counts_ws[t] >= 2 for t in range(_Z, _Z + 4)):
+            _pws = min(1.0, _pws * c.shousuushii_daisuushii_bonus)
+        out["小四喜"] = c.shousuushii * _pws
 
     return out
