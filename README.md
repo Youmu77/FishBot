@@ -19,13 +19,13 @@
 > `winrate.discard` 默认**开**、`meld.yaku_risk_pts` 默认 **4000**、`speed_weight` 每半庄随机
 > **1.35~1.80**（0.9.219）——**没重测，不能和旧基线相减**。更早的基线是样本不独立的旧口径。
 
-| 项       | 值                                                                                                             |
-| -------- | -------------------------------------------------------------------------------------------------------------- |
-| 代码快照 | `开发记录.md` **0.9.229**；`all` 含 planner 和 `value` depth 1                                                 |
-| 自测     | **1,684 项 / 26 文件**（`python run_tests.py`，约 16 秒）                                                      |
-| 回归冒烟 | **四档 40 半庄**（`quad.py --n 40 --group 4 all meld-only off off+plan`）；引擎判非法 **0** / 决策层异常 **0** |
+| 项       | 值                                                                                                   |
+| -------- | ---------------------------------------------------------------------------------------------------- |
+| 代码快照 | `开发记录.md` **0.9.229**；`all` 含 planner 和 `value` depth 1                                       |
+| 自测     | **1,684 项 / 26 文件**（`python run_tests.py`，约 16 秒）                                            |
+| 回归冒烟 | **四席全 `all` 的 40 半庄**（`quad.py --n 40 all all all all`）；引擎判非法 **0** / 决策层异常 **0** |
 
-**日常验收只有两条：`run_tests.py` + 四档 40 半庄冒烟。** 0.9.219 起线上每半庄随机 `speed_weight` 1.35~1.80，「逐位不变」不再复现（0.9.229 定口径）；冒烟只回答「跑得完、非法 0、异常 0」，不判强弱——判强弱走 `duel.py` / `quad.py`。`simple.py 150` 只做人工参考。
+**日常验收只有两条：`run_tests.py` + 四席全 `all` 的 40 半庄冒烟。** 0.9.219 起线上每半庄随机 `speed_weight` 1.35~1.80，「逐位不变」不再复现（0.9.229 定口径）；冒烟只回答「跑得完、非法 0、异常 0」，不判强弱——判强弱走 `duel.py` / `quad.py`。`simple.py 150` 只做人工参考。
 
 ---
 
@@ -100,7 +100,7 @@ vendor/                上游代码（5 处本地改动）+ riichienv-ml/ 训练
 python tools\game\fake_host.py 30          # 假 host，验协议层
 python tools\game\run_env.py 12            # 真引擎，座位 0 走我们自己的 bot
 python tools\game\run_env.py 12 --simple   # 座位 0 换回简化代理，做对照
-python tools\tune\quad.py --n 40 --group 4 all meld-only off off+plan   # 回归冒烟：四档一桌 40 半庄
+python tools\tune\quad.py --n 40 all all all all   # 回归冒烟：四席全 all 打 40 半庄
 
 # ── 扫参与对比 ─────────────────────────────────────────────
 python tools\tune\quad.py --n 400 --group 4 "gain_kan=3.2" "gain_kan=2.6" "gain_kan=3.8" "gain_kan=2.0"

@@ -94,7 +94,8 @@ def _build(spec: str):
     **也可以直接给档位名**（2026-12-14 补）：`all` / `meld-only` / `off` /
     `off+plan`（`duel._TIER_LAYERS`）、`yaku-grad` / `yaku-old`（`duel._YAKU_TIERS`）
     以及 `CONFIGS` 里的名字都认，整份取、不叠覆盖。冒烟就是四档同台：
-    `quad.py --n 40 --group 4 all meld-only off off+plan`。
+    回归冒烟是四席全 `all`：`quad.py --n 40 all all all all`；比强弱才用四档同台
+    `quad.py --n 400 --group 4 all meld-only off off+plan`。
 
     元组字段用冒号分隔：`kan_draw_by_shanten=1.5:0.5:0.12:0.04:0.05`。
 
