@@ -124,7 +124,11 @@ class MeldContext:
 
     #: chi / pon / daiminkan。ankan 和 kakan 是自家操作，不走这套判定。
     meld_kind: str = "pon"
-    #: 现在已经有几副露（0~3）。决定 `route_cost` 落在五格表的哪一格。
+    #: 鸣牌前已有几组**明副露**（0~3）——吃 / 碰 / 明杠 / 加杠，**暗杠不算**。
+    #: 决定 `route_cost` 落在五格表的哪一格、`meld_threshold_by_count` 取哪一格。
+    #: 填 `state.n_open_melds(me)`，不是 `len(state.melds[me])`：后者把暗杠也
+    #: 算一格（那是「摆了几组面子」的口径，`need` 用），拿它当副露次数会让
+    #: 暗杠后的一次吃 / 碰少收 0.78 成本、门槛从 2.6 掉到 1.3（2026-12-15 修）。
     n_melds: int = 0
     #: 鸣**之前**的向听数。0 = 听牌，越小越接近和牌。`route_cost` 的进度因子查它。
     #: `None` = 不知道进度，不乘因子——留给只关心形状的调用方，也让老测试不必重算。
@@ -254,7 +258,7 @@ class MeldConfig:
     value_weight: float = 0.0
 
     # ── route_cost ──
-    #: 五格表，索引 = 副露次数 0~4。
+    #: 五格表，索引 = **明副露组数** 0~4（暗杠不算，见 `MeldContext.n_melds`）。
     #:
     #: **2026-12-08 按人类牌谱拟合**（12,702 份半庄、1,494,340 个鸣牌候选、
     #: logistic 回归控制向听/巡目/宝牌之后的相对成本，见 `tools/check/fit_meld_logit.py`）：

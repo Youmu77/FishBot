@@ -984,7 +984,12 @@ def _kan_try(state, kind: str, tile: int,
     value = MeldValue(d_speed=speed, d_points=pts, d_safety=d_safety)
     ctx = MeldContext(
         meld_kind=kind,
-        n_melds=len(melds_after),
+        #: **明副露组数，不含暗杠。** 杠前后明副露组数不变（暗杠不算、加杠不增组），
+        #: 所以直接用 `state.n_open_melds(me)`，和吃碰那条路同一个口径。
+        #: 原先填 `len(melds_after)` 会把既有的暗杠也算成副露——虽然杠这条路
+        #: `route_free=True` 且不走 `meld_threshold_by_count`，判断值不受影响，
+        #: 但 ctx 是探针（`probe_case` 等）按次数分桶的输入，口径必须一致。
+        n_melds=state.n_open_melds(me),
         #: 见 `MeldContext.route_free`：暗杠不放弃门清，加杠不丢新东西，
         #: 两种杠都不收「放弃门清」那份钱。
         route_free=True,
@@ -1836,7 +1841,13 @@ def _meld_ctx(t: "_MeldTry", kind: str, after: int, has_yaku: bool = True,
     turn = t.state.turn
     return MeldContext(
         meld_kind=kind,
-        n_melds=len(t.state.melds[t.me]),
+        #: **明副露组数，不含暗杠**（`state.n_open_melds`）：
+        #: `state.melds` 里暗杠也占一格，但 `route_cost_by_count` /
+        #: `meld_threshold_by_count` 标定的是「鸣牌前已有几副露」，暗杠不算。
+        #: 用 `len(...)` 的话，一次暗杠会让下一次吃 / 碰走第 1 格
+        #: （成本 1.05 / 门槛 1.3），而不是门清第 0 格（1.83 / 2.6）。
+        #: 暗杠 + 吃碰混合时同理：n 只数明副露组，见 `test_act` 的回归钉。
+        n_melds=t.state.n_open_melds(t.me),
         #: 鸣**之前**的向听数。`route_cost` 拿它当进度因子——听牌时放弃门清
         #: 贵，5 向听时便宜。早先这里没有这一项，两种情况用同一个数。
         shanten_before=t.before,

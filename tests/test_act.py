@@ -767,6 +767,38 @@ def main() -> int:
     finally:
         _meld.configure(cfg=_old)
 
+    # ── 暗杠不算副露次数（2026-12-15）：MeldContext.n_melds 只数明副露 ──
+    # `_meld_ctx` 原来填 `len(state.melds)`，把暗杠也算一格 → 暗杠后的下一次
+    # 吃 / 碰会走第 1 格（成本 1.05 / 门槛 1.3），应走第 0 格（1.83 / 2.6）。
+    print("\n== 暗杠不算副露次数（n_melds 口径） ==")
+    from types import SimpleNamespace
+    import mjbot.act as _act2
+    ANKAN1M = {"tiles": [N["1m"]] * 4, "open": False, "kind": "ankan"}
+    HAND13 = ["2m", "3m", "4m", "4m", "4m", "4m", "5p", "6p", "7p",
+              "8s", "8s", "9s", "9s"]
+    HAND10 = HAND13[:10]
+    HAND7 = HAND13[:7]
+
+    def _ctx_of(state):
+        t = SimpleNamespace(state=state, me=0, before=1, eff_before=0,
+                            menzen=False, plan=SimpleNamespace(target_han=0),
+                            target=-1, opps=(), counts=state.my_counts())
+        return _act2._meld_ctx(t, "pon", after=1)
+
+    check("无副露 → n_melds 0", _ctx_of(mk(HAND13)).n_melds, 0)
+    check("一副暗杠 → n_melds 仍是 0（不是 len(melds)=1）",
+          _ctx_of(mk(HAND10, melds=[ANKAN1M])).n_melds, 0)
+    check("暗杠 + 碰 → n_melds 1（只数碰那一组）",
+          _ctx_of(mk(HAND7, melds=[ANKAN1M] + PON5P)).n_melds, 1)
+
+    # 杠路径的 ctx 与吃碰同一口径：暗杠不算、加杠不增组。
+    _v, _c = _act2._kan_try(mk(HAND13, drawn="1m"), "ankan", N["1m"], 0.0)
+    check("_kan_try 暗杠 ctx.n_melds = 0", _c.n_melds, 0)
+    _v, _c = _act2._kan_try(
+        mk(["2p", "3p", "4p", "6s", "7s", "8s", "9s"], drawn="5p",
+           melds=[ANKAN1M] + PON5P), "kakan", N["5p"], 0.0)
+    check("_kan_try 暗杠 + 碰后加杠 ctx.n_melds = 1（暗杠不算）", _c.n_melds, 1)
+
     print(f"\n{ok} 通过，{fail} 失败")
     return 1 if fail else 0
 

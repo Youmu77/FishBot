@@ -189,6 +189,19 @@ class GameState:
         """还差几个面子。门清 4，副露 k 组就是 4-k。"""
         return 4 - len(self.melds[self.me or 0])
 
+    def n_open_melds(self, seat: int | None = None) -> int:
+        """明副露组数：吃 / 碰 / 明杠 / 加杠，**不含暗杠**。按次数取格用这个。
+
+        `melds` 里暗杠也占一格——`need = 4 - len(melds)` 数的是「摆了几组面子」，
+        暗杠算一组。但按次数取格的判据（`route_cost_by_count` /
+        `meld_threshold_by_count`）标定的是「鸣牌前已有几副露」，暗杠不破门清、
+        也不算副露（正本口径 `MELD_OPEN`），所以不能拿 `len(melds)` 当 n。
+        加杠是把已有的碰升级，`_on_kakan` 不增组，仍算一组明副露。
+        """
+        if seat is None:
+            seat = self.me or 0
+        return sum(1 for m in self.melds[seat] if m.get("kind") != "ankan")
+
     def seat_wind(self, p: int) -> int:
         """某家的自风。庄家是东，按座次往下排。"""
         return _EAST + (p - self.oya) % 4

@@ -59,12 +59,29 @@ def main() -> int:
              "consumed": ["5m", "5m"]})
     check("碰记成明", s.melds[0][0]["open"], True)
     check("碰之后 need 从 4 变 3", s.need, 3)
+    check("碰算一组明副露", s.n_open_melds(0), 1)
 
     s = fresh(["1m", "2m", "3m", "4m", "4m", "4m", "4m", "5p", "6p", "7p",
                "8s", "9s", "E"])
     s.apply({"type": "ankan", "actor": 0, "consumed": ["4m", "4m", "4m", "4m"]})
     check("暗杠记成暗", s.melds[0][0]["open"], False)
     check("暗杠也是一组", len(s.melds[0]), 1)
+    check("暗杠不算明副露组数", s.n_open_melds(0), 0)
+
+    # 暗杠 + 明副露混合：melds 两组，但按次数取格用的明副露组数只算碰那一组。
+    s = fresh(["4m", "4m", "4m", "4m", "5m", "5m", "5m", "1p", "2p", "3p",
+               "7s", "8s", "9s"])
+    s.apply({"type": "ankan", "actor": 0, "consumed": ["4m"] * 4})
+    s.apply({"type": "pon", "actor": 0, "target": 1, "pai": "5m",
+             "consumed": ["5m", "5m"]})
+    check("暗杠 + 碰：melds 两组、明副露只算 1 组",
+          (len(s.melds[0]), s.n_open_melds(0)), (2, 1))
+    check("  need 仍按摆了几组面子算（暗杠占一组）", s.need, 2)
+
+    s = fresh(BASE)
+    s.apply({"type": "daiminkan", "actor": 0, "target": 1, "pai": "5m",
+             "consumed": ["5m", "5m", "5m"]})
+    check("大明杠算一组明副露", s.n_open_melds(0), 1)
 
     print("\n== 加杠：替换已有的碰，不是多一组 ==")
     s = fresh(BASE)
@@ -78,6 +95,7 @@ def main() -> int:
     check("  这一组变成四张", len(s.melds[0][0]["tiles"]), 4)
     check("  手里少了一张", len(s.hand), before - 1)
     check("  加杠不改变 need", s.need, 3)
+    check("  加杠仍算一组明副露", s.n_open_melds(0), 1)
 
     print("\n== 赤五的账 ==")
     s = fresh(["1m", "2m", "3m", "5mr", "4p", "5p", "6p", "7s", "8s", "9s",
