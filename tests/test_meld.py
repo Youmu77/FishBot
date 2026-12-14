@@ -758,6 +758,31 @@ def test_target_han():
     check("破一发的加分也翻不回来", should_meld(v, trig, cfg).take, False)
 
 
+def test_d_value_weight():
+    """期望点数差这一维：默认 0 = 不算；权重只按 `d_value / 1000` 线性进 V。
+
+    `d_value` 由 `act._meld_value` 用 `value.hand_value` 算（碰前 vs 碰后），
+    它是**唯一看得见「退向听换大牌」的维度**——其余两维只看番数增量和向听，
+    碰前的听牌期望和碰后 2 向听的大牌期望之间的差，只有这里挂着。
+    """
+    print("\n【d_value / value_weight】")
+    base = MeldContext(n_melds=0, turn=0)
+    zero = MeldValue(d_speed=0.0, d_points=0.0, d_value=0.0, d_safety=0.0)
+    cfg0 = MeldConfig(value_weight=0.0)
+    cfg2 = MeldConfig(value_weight=2.0)
+    check("value_weight=0 时 d_value 不进 V",
+          should_meld(MeldValue(d_value=5000.0), base, cfg0).score,
+          should_meld(zero, base, cfg0).score)
+    check("1000 点 × 权重 2 = +2",
+          should_meld(MeldValue(d_value=1000.0), base, cfg2).score
+          - should_meld(zero, base, cfg2).score, 2.0)
+    check("负的期望差也照算（退向听换不到东西时扣分）",
+          should_meld(MeldValue(d_value=-1500.0), base, cfg2).score
+          - should_meld(zero, base, cfg2).score, -3.0)
+    check("MeldConfig().value_weight 默认 0", MeldConfig().value_weight, 0.0)
+    check("MeldValue().d_value 默认 0", MeldValue().d_value, 0.0)
+
+
 if __name__ == "__main__":
     test_default_silent()
     test_defence_is_soft()
@@ -771,5 +796,6 @@ if __name__ == "__main__":
     test_safety_gain()
     test_safe_after_count()
     test_target_han()
+    test_d_value_weight()
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     sys.exit(0 if fail == 0 else 1)

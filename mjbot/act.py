@@ -38,7 +38,7 @@ from .rule import (DEFAULT_WEIGHTS, Weights, choose_dahai, choose_option,
 from .score import hand_points, kan_fu_delta
 from .shape import is_win, shanten, winning_tiles
 from .tiles import (RED_NAME_BY_ID, Z_START, counts_of, dora_from, name_of,
-                    to_id)
+                    ids_of, to_id)
 from .yaku import score_hand
 
 # 鸣牌和荣和都还没有役种判定兜底，混在一局里出了岔子分不清是「无役」还是
@@ -1464,7 +1464,8 @@ def _tiles_of(counts) -> list[int]:
 
 
 def _post_meld_choice(after_counts, need_after: int, seen, banned=(),
-                      points_of=None, state_after=None, weights=None):
+                      points_of=None, state_after=None, weights=None,
+                      value_of=None):
     """鸣完打哪张：先比向听，再比打点，最后比有效牌。
 
     返回 `(打哪张, 打完几向听, 打完的有效牌枚数)`；一张都不能打时返回 `None`。
@@ -1539,6 +1540,17 @@ def _post_meld_choice(after_counts, need_after: int, seen, banned=(),
         hi = max(pts.values())
         if hi > 0:
             top = [t for t in top if pts[t] == hi]
+
+    # 第二遍半（2026-12-14）：**期望点数**。`value_of` 给了就按它筛，位置在有效牌
+    # **之前**——只看枚数会把「少几枚但期望高很多」的牌筛掉。碰发打 2s 对打北就是
+    # 这个形状：有效牌 8 对 10，但打完之后的期望是 24,437 对 18,345（比不碰的
+    # 9,095 分别高 15,342 / 9,250）——混一色 + 混老头 + 对对和 + 宝 3 的路线
+    # 只有这一层看得见。
+    if value_of is not None and len(top) > 1:
+        vals = {t: value_of(t) for t in top}
+        best_v = max(vals.values())
+        if best_v > 0:
+            top = [t for t in top if vals[t] == best_v]
 
     # 第三遍比有效牌，第四遍在打点和枚数都并列时挑更靠边的听口。
     # 第四层跟着 `points_of` 走——V 关着时必须保持老行为。
@@ -2031,6 +2043,27 @@ def _meld_value(t: "_MeldTry", kind: str, win_tile: int, after_counts,
     after_hand = list(after_counts)
     after_hand[discard] -= 1
 
+    #: **期望点数差**（2026-12-14）。`value.hand_value` 直接问「这手牌最后值多少
+    #: 点」，所以「退向听换大牌」的路线第一次有了地方挂。前提是 `deep2` 开着：
+    #: 2 向听那一档默认返回 0，不开等于这一维恒 0。
+    #:
+    #: 成本：只在 `value_weight > 0` 时算。`niishanten_value` 一次约 300 次
+    #: `tenpai_value`（十几毫秒），一局鸣牌判定十几次，量级可接受；默认 0 时
+    #: 一分不花、逐位不变。
+    d_value = 0.0
+    if t.cfg.value_weight:
+        vcfg = replace(value.current(), deep2=True)
+        wl = wall_left(t.state)
+        #: **必须用「假设已经鸣了」的那份局面**：`tenpai_value` 算和牌点数走
+        #: `state.melds`，拿碰前的 state 去算碰后的手牌，算出来是门清的番数，
+        #: 差一整组副露（实测把 `d_value` 从 +15,342 翻成 −7,414）。
+        st_after = t.state.copy_with(hand=ids_of(after_hand), drawn=None,
+                                     drawn_red=False)
+        st_after.melds[t.me] = list(t.state.melds[t.me]) + [
+            {"kind": kind, "open": True, "tiles": [win_tile] + list(consumed)}]
+        d_value = (value.hand_value(st_after, after_hand, t.need - 1, wl, vcfg)
+                   - value.hand_value(t.state, t.counts, t.need, wl, vcfg))
+
     #: 速度增量。`turn` 一传，`speed_gain` 就改走和率差分
     #: （`winrate.speed_delta`）——这是「把 winrate 接进 d_speed」三处里的第二处。
     #: 不传 `turn` 的旧调用（测试、手工）逐位不变。
@@ -2072,6 +2105,7 @@ def _meld_value(t: "_MeldTry", kind: str, win_tile: int, after_counts,
         #: 安全容量的变化，见 `meld.safety_gain`。**没人立直 / 没人三副露时是 0**
         #: ——那时候谈退路没意义。所以守的时候它才负得明显，攻的时候压根没有。
         d_safety=meld.safety_gain(t.counts, after_hand, t.opps),
+        d_value=d_value,
     )
     return v, has_yaku
 
@@ -2113,12 +2147,34 @@ def _meld_accept(t: "_MeldTry", kind: str, win_tile: int, after_counts,
             hand=_tiles_of(after_counts), drawn=None, drawn_red=False)
         state_after.melds[t.me] = melds_new
 
+    #: **`d_value` 用的那份「假设鸣了」的局面**，和上面那个 `state_after` 分开。
+    #: 原因：`_post_meld_choice` 一旦收到 `state_after` 就切到新路并直接 return，
+    #: `value_of` 那一层根本走不到——2026-12-14 第一次接线就是这么失效的
+    #: （所有档都还是打北）。这个变量只喂 `value.hand_value`，不进参数。
+    value_state = state_after
+    if value_state is None and t.cfg.value_weight:
+        value_state = t.state.copy_with(
+            hand=_tiles_of(after_counts), drawn=None, drawn_red=False)
+        value_state.melds[t.me] = melds_new
+
     # 打点那一层。老版在 `use_v=False` 时避开它，只为保持老行为；老门槛删掉之后
     # 只剩这一条路，直接给。
     points_of = lambda tile: _meld_points_of(t, after_counts, melds_new, tile)
+    #: **打哪张的期望点数**（2026-12-14）。只在 `value_weight` 开着时算——每个
+    #: 候选一次 `niishanten_value`（十几毫秒），默认关着一分不花。
+    value_of = None
+    if t.cfg.value_weight:
+        _vcfg = replace(value.current(), deep2=True)
+        _wl = wall_left(t.state)
+
+        def value_of(tile):
+            h = list(after_counts)
+            h[tile] -= 1
+            return value.hand_value(value_state, h, t.need - 1, _wl, _vcfg)
+
     choice = _post_meld_choice(
         after_counts, t.need - 1, t.seen, banned, points_of=points_of,
-        state_after=state_after,
+        state_after=state_after, value_of=value_of,
         # 新路的权重和平时打牌同一份（含场况和和率层）。老路不看这个参数。
         weights=_speed_weights(_plan_weights(t.plan, t.state), t.plan))
 

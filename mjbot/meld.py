@@ -103,6 +103,13 @@ class MeldValue:
     #: 鸣牌必然让它变负（手牌变少）；安牌张数只是影响它的一个变量。
     d_safety: float = 0.0
 
+    #: **期望点数差**（2026-12-14）：碰前 vs 碰后打某张的和牌期望差，
+    #: 口径是 `value.hand_value`（含和率、打点、巡目）。和 `d_points` 的区别：
+    #: 那一项是「番数增量的确定性部分」+潜力差（只收惩罚），这一项直接问
+    #: 「这手牌最后能期望拿多少点」——退向听换大牌的路线只有这里看得见。
+    #: 需要 `value.deep2` 才看得见 2 向听；权重 `value_weight` 默认 0 = 不算。
+    d_value: float = 0.0
+
 
 # ── 局面 ────────────────────────────────────────────────────────
 
@@ -240,6 +247,11 @@ class MeldConfig:
     #: 「归一但不超过」的区间里，是安全的基线。
     points_weight: float = 2.0
     safety_weight: float = 1.0
+
+    #: **期望点数差的权重**（2026-12-14）。0 = 关（默认），行为逐位不变。
+    #: 量纲同 `points_weight`：`d_value` 是点数，除以 `POINTS_PER_UNIT` 再乘这个。
+    #: 打开的前提是 `value.deep2` 开着，否则 2 向听的期望恒 0、这一维等于没有。
+    value_weight: float = 0.0
 
     # ── route_cost ──
     #: 五格表，索引 = 副露次数 0~4。
@@ -2446,6 +2458,7 @@ def should_meld(v: MeldValue, ctx: MeldContext,
 
     raw = (v.d_speed * cfg.speed_weight * cfg.situation_gain
              + v.d_points / POINTS_PER_UNIT * cfg.points_weight
+             + v.d_value / POINTS_PER_UNIT * cfg.value_weight
              + v.d_safety * cfg.safety_weight
              - cost
              - penalty

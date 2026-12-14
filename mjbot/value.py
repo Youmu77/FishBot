@@ -545,6 +545,27 @@ def _play_candidates(c14, need: int, cfg: ValueConfig) -> list[int]:
     return [d for _, d in scored[:cfg.max_plays]]
 
 
+#: 牌山剩 `wall` 张时，自己大约还能摸几次牌（4 家平摊）。
+ROUNDS_PER_WALL = 4
+
+
+def _hit_prob(avail: float, wall: int) -> float:
+    """牌山剩 `wall` 张、其中 `avail` 张是有效牌，自己**还能摸的那几巡里**
+    至少摸到一张的概率。
+
+    2026-12-14：原来两个深度层都只算「下一巡就摸到」（`avail / wall`），
+    等于把「没摸到、下巡继续」的整条尾巴丢掉——向听越深丢得越多（一层一次），
+    2 向听能少算一个数量级。这里按「自己剩余摸牌次数」把尾巴补回来。
+
+    不放回抽牌的近似：每巡摊一张，4 家平摊，所以自己大约摸 `wall / 4` 次。
+    """
+    if wall <= 0:
+        return 0.0
+    p = min(1.0, avail / wall)
+    n = max(1, wall // ROUNDS_PER_WALL)
+    return 1.0 - (1.0 - p) ** n
+
+
 def ippai_value(state, c13, need: int, wall: int,
                 cfg: ValueConfig | None = None) -> float:
     """一向听（`c13` 是打完之后的 13 张）的和了期望。**贵**——`deep` 开关控制。"""
@@ -567,7 +588,8 @@ def ippai_value(state, c13, need: int, wall: int,
     # 枚数多的先展开——`max_feeds` 砍掉的应该是稀薄的进张
     feeds.sort(key=lambda t: -(4 - seen[t] - c13[t]))
 
-    total = 0.0
+    num = 0.0
+    den = 0.0
     for t in feeds[:cfg.max_feeds]:
         avail = max(0, 4 - seen[t] - c13[t])
         if avail <= 0:
@@ -579,8 +601,11 @@ def ippai_value(state, c13, need: int, wall: int,
             best = max(best, tenpai_value(state, c13, need, max(1, wall - 1), cfg))
             c13[d] += 1
         c13[t] -= 1
-        total += (avail / wall) * best
-    return total
+        num += avail * best
+        den += avail
+    if den <= 0:
+        return 0.0
+    return (num / den) * _hit_prob(den, wall)
 
 
 def _best_plays(c14, need: int, limit: int) -> list[int]:
@@ -630,7 +655,8 @@ def niishanten_value(state, c13, need: int, wall: int,
         return 0.0
     feeds.sort(key=lambda t: -(4 - seen[t] - c13[t]))
 
-    total = 0.0
+    num = 0.0
+    den = 0.0
     for t in feeds[:cfg.max_feeds2]:
         avail = max(0, 4 - seen[t] - c13[t])
         if avail <= 0:
@@ -642,8 +668,11 @@ def niishanten_value(state, c13, need: int, wall: int,
             best = max(best, hand_value(state, c13, need, max(1, wall - 1), cfg))
             c13[d] += 1
         c13[t] -= 1
-        total += (avail / wall) * best
-    return total
+        num += avail * best
+        den += avail
+    if den <= 0:
+        return 0.0
+    return (num / den) * _hit_prob(den, wall)
 
 
 def hand_value(state, c13, need: int, wall: int,
