@@ -136,10 +136,9 @@ def main() -> int:
         check(f"{name} 的 tsumo_share", round(rc.tsumo_share, 6), round(want, 6))
 
     print("\n── `value`：`meld-only` 侧必须显式关，`all` 侧必须和基线同源 ──")
-    #: 和 `simple.py` 的档位逐字对齐：`all` 用 `ValueConfig()`（默认开、depth 1），
-    #: `meld-only` 用 `ValueConfig(enabled=False, deep=False)`。0.9.141 翻默认时
-    #: 只改了 `simple.py`，`duel` 这边靠 `None` 补默认，于是 `duel` 的档位实际带着
-    #: value depth 1——2026-12-11 补的正是这一格。
+    #: 0.9.141 翻默认时 `all` 是「开 + depth 1」、`meld-only` 是「关」。`duel` 这边
+    #: 靠 `None` 补默认，所以 2026-12-11 补这一格：不显式写，`all` 会带着 value
+    #: depth 1 却看不出来。
     for name in _TIER_LAYERS:
         vc = _cfg(name)[8]
         m, _s, _r, _w, _pl, v = _TIER_LAYERS[name]

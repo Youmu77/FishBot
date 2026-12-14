@@ -82,7 +82,7 @@ def main() -> int:
     #: **必须单进程。** `simple.py` 的批量模式开 12 个进程，补丁只打在主进程，
     #: 子进程里 `act._post_meld_choice` 是原版——一个对照点都采不到。
     A._post_meld_choice = _patched
-    simple._init("all", {"post_meld_feat": True})
+    simple._init({"post_meld_feat": True})
     for seed in range(9700, 9700 + n):
         simple.work(seed)
 

@@ -66,7 +66,7 @@ def main() -> int:
 
     A._meld_yaku_gain = _gain
     A._meld_value = _value
-    simple._init("all", {})
+    simple._init()
     for seed in range(9700, 9700 + n):
         simple.work(seed)
 

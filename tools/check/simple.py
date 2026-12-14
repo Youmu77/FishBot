@@ -1,12 +1,14 @@
-"""绝对基线：这套代码**现在**打这么多场是什么水平。
+"""冒烟：这套代码跑 N 场会不会崩、会不会被判非法。
 
     python tools/check/simple.py 100      12 个进程并发，100 场约两分半
 
-不是参数组之间的 A/B，是拿来当尺子的绝对数字。改动之前跑一次、之后跑一次，
-才知道是变好还是变坏——不然「好像好点了」这种话没法验。
+**这不是战绩证据。** 对手是 `SimpleAgent`——不防守、不鸣牌，所以副露拿不到
+收益、立直白刷分，「鸣牌变少」必然同时表现为顺位和奖励变好，两者不独立。
+判强弱只有 2v2 / group 4 / group 24 三条路（见 AGENTS.md）。
 
-记的是能反映打法的那几项：和率、放铳率、立直率、鸣牌率、顺位、得点，
-外加两条自检（引擎判非法、state 对账失败）。
+下面打印的那些率、打点、顺位，只在**崩了之后看现场**时有用；数字本身不作
+结论。2026-12-14 起模块级档位（`all` / `meld-only`）已删：所有模块默认全开，
+这个脚本不再承担任何 A/B。
 """
 from __future__ import annotations
 
@@ -35,21 +37,18 @@ from outcome import (DEAL_IN, DRAW, KINDS, LABELS, RON_WIN,  # noqa: E402
                      TSUMO_WIN, count_endings)
 
 
-def _init(mode: str, overrides: dict | None = None) -> None:
-    """按档位配一遍模块开关。**worker 是全新解释器，不配就吃不到。**
+def _init(overrides: dict | None = None) -> None:
+    """把 `--set` 的覆盖项按字段名归位到配置类。**worker 是全新解释器，不配就吃不到。**
 
-    2026-12-08 夜起 `meld` / `riichi` / `scope` 默认全是开的，所以「all」那一档
-    其实和什么都不做一样；显式写出来是为了让 `meld-only` 档有对照，也为了以后
-    有人再动默认值时这里不会跟着悄悄变。
+    **2026-12-14：模块级开关（`all` / `meld-only` 档位）已删。** 所有模块默认
+    就是开着的，那套 `configure(enabled=...)` 只在给 `meld-only` 当对照时才有
+    用——而 `meld-only` 这个口径本身已作废：对手是 SimpleAgent，不防守、不鸣牌，
+    副露拿不到收益，比出来的不是强弱。这个脚本现在只回答「跑得完吗、崩了吗、
+    非法几次」。
 
-    **`winrate` 也要配。** 它默认开，而且 2026-12-08 夜之后会改三处口径
-    （打牌的评分、鸣牌的速度、立直的期望）。`meld-only` 档不显式关，打牌那一路
-    仍然走新口径，对照就不是同一个东西了。
-
-    **`overrides`（2026-12-10 05:55 补）**：`--set k=v` 的覆盖项，在按档位配完
-    之后按字段名归位到具体配置类。这是 `quad.py` 给不了的口径——那边四家都是
-    自己的 bot，改一个参数对手跟着一起变，测到的是相对强弱；这边对手固定是
-    SimpleAgent，测到的是绝对表现。
+    `overrides` 留着是因为三个探针（`probe_post_meld.py` /
+    `probe_meld_yaku_points.py` / `grid_ab.py`）直接 import 本模块，靠它给补丁
+    配参数；命令行那条路已经不该再用来扫参了（扫参走 `quad_scan.py`）。
 
     **2026-12-10 23:3x：归位改成和 `quad.py` 共用 `tools/game/knobs.py`。**
     以前这里维护一份 `if/elif` 链、`quad.py` 另一份，两份不同步过（0.9.139 给
@@ -60,33 +59,6 @@ def _init(mode: str, overrides: dict | None = None) -> None:
     重名（已核）」——**那句是错的**，`enabled` 在 7 个类里都有。以前靠
     `if/elif` 的第一顺位静默落给 `MeldConfig`，现在裸写会直接报歧义。
     """
-    from mjbot import meld, planner, riichi, scope, value, winrate
-
-    if mode == "all":
-        #: **2026-12-10 06:20：`all` 现在含 planner**（用户：「场况层必进基线」）。
-        #: 点数是 11,900 还是 25,000、还剩几局——这些本来就该影响激进度，
-        #: 当成「还没验证的一层」挂在基线之外，测的就是个不读场况的 bot。
-        #: `all-noplan` 旧口径 2026-12-11 已删（`all` 就是唯一基线）。
-        meld.configure(enabled=True)
-        riichi.configure(enabled=True)
-        scope.configure(enabled=True)
-        winrate.configure(enabled=True)
-        planner.configure(enabled=True)
-        #: **2026-12-10 23:4x：`all` 含 value depth 1**（0.9.141 落默认）。
-        #: 显式写出来而不是靠默认值——这个档的口径要能一眼看清，别让它跟着
-        #: `ValueConfig` 的默认值悄悄变。
-        value.reset()
-    elif mode == "meld-only":
-        meld.configure(enabled=True)
-        riichi.configure(enabled=False)
-        scope.configure(enabled=False)
-        winrate.configure(enabled=False)
-        #: `meld-only` 是「只留副露」的老口径，value 属于打牌层，要关。
-        value.configure(cfg=value.ValueConfig(enabled=False, deep=False))
-    else:
-        raise SystemExit(
-            f"未知档位 {mode!r}，可选 all / meld-only")
-
     if not overrides:
         return
 
@@ -270,18 +242,20 @@ def main() -> int:
         else:
             pos.append(a)
             i += 1
+    if len(pos) > 1:
+        raise SystemExit(f"只接受场数一个位置参数，多给了 {pos[1:]!r}"
+                         "（模块档位已删，要改参数用 --set）")
     n = int(pos[0]) if pos else 100
-    mode = pos[1] if len(pos) > 1 else "all"
     base = int(os.environ.get("MJ_SEED_BASE", "9700"))
     step = int(os.environ.get("MJ_SEED_STEP", "37"))
     workers = min(16, os.cpu_count() or 1)
     tail = ""
     if overrides:
         tail = "，覆盖 " + ", ".join(f"{k}={v}" for k, v in overrides.items())
-    print(f"{n} 场，种子 {base}+{step}k，{workers} 个进程，模块档位 `{mode}`{tail}……")
+    print(f"{n} 场，种子 {base}+{step}k，{workers} 个进程{tail}……")
     rows: list[dict] = []
     with cf.ProcessPoolExecutor(max_workers=workers, initializer=_init,
-                                initargs=(mode, overrides or None)) as ex:
+                                initargs=(overrides or None,)) as ex:
         for part in ex.map(work, seeds(n, base=base, step=step)):
             rows.append(part)
 

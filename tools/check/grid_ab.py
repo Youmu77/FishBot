@@ -63,11 +63,11 @@ def _parse_overrides(spec: str) -> dict:
     return out
 
 
-def _run(n: int, mode: str, overrides: dict | None,
+def _run(n: int, overrides: dict | None,
          seed_list: list[int], workers: int) -> dict[int, dict]:
     with ProcessPoolExecutor(max_workers=workers,
                              initializer=simple._init,
-                             initargs=(mode, overrides or None)) as ex:
+                             initargs=(overrides or None,)) as ex:
         rows = list(ex.map(simple.work, seed_list))
     for r in rows:
         r["reward"] = reward(r)
@@ -90,14 +90,12 @@ def _mean(rows: dict[int, dict], key: str) -> float:
 
 def main() -> int:
     args = sys.argv[1:]
-    n, mode, workers, grids, log = 200, "all", min(16, os.cpu_count() or 1), [], None
+    n, workers, grids, log = 200, min(16, os.cpu_count() or 1), [], None
     i = 0
     while i < len(args):
         a = args[i]
         if a == "--n":
             n = int(args[i + 1]); i += 2
-        elif a == "--mode":
-            mode = args[i + 1]; i += 2
         elif a == "--workers":
             workers = int(args[i + 1]); i += 2
         elif a == "--grid":
@@ -135,17 +133,17 @@ def main() -> int:
 
     print(f"网格 {len(cfgs)} 个配置 × {n} 场 + 基准 {n} 场 "
           f"= {(len(cfgs) + 1) * n} 场，种子{note}，"
-          f"{workers} 个进程，档位 `{mode}`")
+          f"{workers} 个进程")
     print("  基准 = 当前默认（不覆盖任何字段）\n", flush=True)
 
-    ref = _run(n, mode, None, seed_list, workers)
+    ref = _run(n, None, seed_list, workers)
     print("  基准跑完", flush=True)
     ref_rank, ref_score, ref_reward = (_mean(ref, "rank"), _mean(ref, "score"),
                                        _mean(ref, "reward"))
 
     results = []
     for idx, cfg in enumerate(cfgs, 1):
-        rows = _run(n, mode, cfg, seed_list, workers)
+        rows = _run(n, cfg, seed_list, workers)
         d_rank, t_rank = _pair(ref, rows, "rank")
         d_score, t_score = _pair(ref, rows, "score")
         d_reward, t_reward = _pair(ref, rows, "reward")

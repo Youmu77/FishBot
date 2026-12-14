@@ -902,6 +902,10 @@ def play_lineup(seed: int, seat_cfgs: dict, game_mode: int = 2,
         "n_ryukyoku": n_ryukyoku,
         "seats": {s: {"seat": s,
                       "decisions": b.decisions,
+                      #: 每一次 `decide()` 的耗时（秒）。`bench_step.py --lineup`
+                      #: 靠它算单步分位——四席各一份，合并起来才是「一场半庄的
+                      #: 全部决策成本」。
+                      "step_times": b.step_times,
                       "melds": n_meld[s],
                       "bad": len(b.errors),
                       "rank": ranks[s],
@@ -988,4 +992,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-
