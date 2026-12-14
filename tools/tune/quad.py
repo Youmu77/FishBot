@@ -60,6 +60,11 @@
 `--yaku` 时 `work` 额外调 `lineup_2v2.analyze` 现算四席役种（`split_open`），跑完
 按配置打「役种达成次数」与食い下がり六役表（口径同 `quad_scan`）。
 
+**`--behaviour`（2026-12-15 补）**：副露 / 对局行为画像。全桌四格合并的「每局副露
+≥1/≥2/≥3」（= 主表 `满1/满2/满3`；只数 pon/chi/daiminkan，不含暗杠/加杠）、每局鸣牌 /
+立直、和了 / 放铳局占比；并按种子级配对给这些指标的 a / b 主效应、交互项与两两差。
+主表的比例是座位场口径，判「降低役种总权重是否减少三副露倾向」要看这里的配对 t。
+
 ## 看什么
 
 四个座位都在自己手里，所以：
@@ -200,6 +205,7 @@ def main() -> int:
     interaction = False
     speed_range_arg = ""
     yaku_stats = False
+    behaviour = False
     specs: list[str] = []
     i = 0
     while i < len(args):
@@ -234,6 +240,8 @@ def main() -> int:
             speed_range_arg = args[i + 1]; i += 2
         elif a == "--yaku":
             yaku_stats = True; i += 1
+        elif a == "--behaviour":
+            behaviour = True; i += 1
         else:
             specs.append(a); i += 1
     if len(specs) != 4:
@@ -422,9 +430,15 @@ def main() -> int:
                 a[k] += row[k]
             if yaku_stats:
                 a["yaku"].update(row.get("yaku") or {})
-            d = slot.setdefault(idx, {"rank": [], "reward": []})
+            d = slot.setdefault(idx, {"rank": [], "reward": [],
+                                      "kyoku": 0, "wins": 0, "deals": 0,
+                                      "riichis": 0, "melds": 0,
+                                      "m1": 0, "m2": 0, "m3": 0})
             d["rank"].append(row["rank"])
             d["reward"].append(row["reward"])
+            for k in ("kyoku", "wins", "deals", "riichis", "melds",
+                      "m1", "m2", "m3"):
+                d[k] += row[k]
 
     print("\n| # | 顺位 | t | 奖励 | t | 点数 | 和了 | 放铳 | 立直 | 鸣牌 | 杠 | 满1 | 满2 | 满3 |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
@@ -517,6 +531,70 @@ def main() -> int:
                 print(f"| {label} | {statistics.mean(r):+.4f} | {t_stat(r, 0.0):+.2f} | "
                       f"{statistics.mean(w):+.3f} | {t_stat(w, 0.0):+.2f} |")
             print("\n交互项 |t| > 2 = 两个因素不是各干各的。")
+
+    # ── 行为画像（--behaviour）──
+    #: 2026-12-15 补：针对「全桌三副露倾向过重」，把每局副露 ≥1/≥2/≥3 的局占比、
+    #: 每局鸣牌 / 立直、和了 / 放铳做种子级配对。口径同 `run_env._seat_stats`：
+    #: 副露只数 pon/chi/daiminkan（不含暗杠/加杠）；m1/m2/m3 = 副露 ≥1/≥2/≥3 的局数。
+    #: per_seed 里每个 (种子, 配置) 收该种子 4 场合计；比值 = 计数 / 局数。
+    if behaviour and len(per_seed) > 1:
+        seeds = sorted(per_seed)
+        n_s = len(seeds)
+        KY = ("kyoku", "wins", "deals", "riichis", "melds", "m1", "m2", "m3")
+
+        def _rv(i: int, s: int, fld: str) -> float:
+            d = per_seed[s][i]
+            return d[fld] / d["kyoku"] if d["kyoku"] else 0.0
+
+        def _eff(kind: str, fld: str) -> list[float]:
+            out = []
+            for s in seeds:
+                if kind == "a":
+                    out.append((_rv(2, s, fld) + _rv(3, s, fld)
+                                - _rv(0, s, fld) - _rv(1, s, fld)) / 2.0)
+                elif kind == "b":
+                    out.append((_rv(1, s, fld) + _rv(3, s, fld)
+                                - _rv(0, s, fld) - _rv(2, s, fld)) / 2.0)
+                else:
+                    out.append((_rv(3, s, fld) - _rv(1, s, fld))
+                               - (_rv(2, s, fld) - _rv(0, s, fld)))
+            return out
+
+        tot = {k: sum(acc[i][k] for i in range(4)) for k in KY}
+        ky = tot["kyoku"] or 1
+        print("\n## 行为画像（--behaviour；副露只数 pon/chi/daiminkan，不含暗杠/加杠）")
+        print(f"\n全桌四格合并：{ky} 局；副露≥1 {tot['m1']/ky:.2%}、≥2 {tot['m2']/ky:.2%}、"
+              f"≥3 {tot['m3']/ky:.2%}；每局鸣牌 {tot['melds']/ky:.3f}；"
+              f"和了 {tot['wins']/ky:.2%}；放铳 {tot['deals']/ky:.2%}；立直 {tot['riichis']/ky:.2%}")
+        print(f"\n种子级配对（{n_s} 个种子；比值 = 该种子该配置 4 场的计数 / 局数；"
+              "a 主效应 = 参照区间−现行区间，b 主效应 = 0.35−0.5）")
+        print("\n| 指标 | a 主效应 | t | b 主效应 | t | 交互项 | t |")
+        print("|---|---|---|---|---|---|---|")
+        for fld, label, pct in (("m3", "副露≥3 局占比 (pp)", True),
+                                ("m2", "副露≥2 局占比 (pp)", True),
+                                ("m1", "副露≥1 局占比 (pp)", True),
+                                ("melds", "每局鸣牌", False),
+                                ("riichis", "每局立直", False),
+                                ("wins", "和了局占比 (pp)", True),
+                                ("deals", "放铳局占比 (pp)", True)):
+            ra, rb, ri = _eff("a", fld), _eff("b", fld), _eff("i", fld)
+            mul = 100.0 if pct else 1.0
+            print(f"| {label} | {statistics.mean(ra)*mul:+.3f} | {t_stat(ra, 0.0):+.2f} | "
+                  f"{statistics.mean(rb)*mul:+.3f} | {t_stat(rb, 0.0):+.2f} | "
+                  f"{statistics.mean(ri)*mul:+.3f} | {t_stat(ri, 0.0):+.2f} |")
+        print("\n两两配对差（行 − 列；副露≥3 为百分点，鸣牌/立直为每局次数）：")
+        print("\n| 对比 | 副露≥3 差 (pp) | t | 每局鸣牌差 | t | 每局立直差 | t |")
+        print("|---|---|---|---|---|---|---|")
+        for i in range(4):
+            for j in range(i + 1, 4):
+                v3 = [_rv(j, s, "m3") - _rv(i, s, "m3") for s in seeds]
+                vm = [_rv(j, s, "melds") - _rv(i, s, "melds") for s in seeds]
+                vr = [_rv(j, s, "riichis") - _rv(i, s, "riichis") for s in seeds]
+                print(f"| {j} − {i} | {statistics.mean(v3)*100:+.3f} | "
+                      f"{t_stat(v3, 0.0):+.2f} | {statistics.mean(vm):+.4f} | "
+                      f"{t_stat(vm, 0.0):+.2f} | {statistics.mean(vr):+.3f} | "
+                      f"{t_stat(vr, 0.0):+.2f} |")
+        print("\n这一段的 |t| > 2 才是分得开；标准误按种子间方差算。")
 
     # ── 役种达成次数（--yaku）──
     #: 口径同 `quad_scan`：`split_open=True` 已把每役拆成 `(门清)` / `(副露)`；
