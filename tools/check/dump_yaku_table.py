@@ -138,18 +138,22 @@ def main() -> int:
     add("")
     add("~~~")
     add("V = 番数 × 和率 × yaku_pph × 偏好 × yaku_pref_scale")
-    add(f"  = 番数 × (0.70 | 0.30) × {CFG.yaku_pph} × (1.0 | 1.4 | 1.5 | 3.0 | 2.33) × {CFG.yaku_pref_scale}")
+    _rates = " | ".join(f"{v:g}" for v in sorted(set(P._WIN_RATE.values()) | {P._WIN_RATE_DEFAULT}, reverse=True))
+    _prefs = " | ".join(f"{v:g}" for v in sorted(set(P._YAKU_PREF.values()), reverse=True))
+    add(f"  = 番数 × ({_rates}) × {CFG.yaku_pph} × ({_prefs}) × {CFG.yaku_pref_scale}")
     add("~~~")
     add("")
-    add("五个乘数各管一件事，**跨项比例只由「番数 × 偏好」决定**：")
+    add("五个乘数各管一件事，**跨项比例由「番数 × 和率 × 偏好」决定**：")
     add("")
     out.extend(_table(
         ["乘数", "写在哪", "管什么", "当前值"],
         [
             ["番数", "`_PROB_HAN`", "役本身的番（门清口径）", "1~13"],
-            ["和率", "`_WIN_RATE`（缺省 0.70）", "满进度听牌后能不能和出去", "0.70；四暗刻 0.30"],
+            ["和率", "`_WIN_RATE`（缺省 0.70）", "满进度听牌后能不能和出去",
+             f"缺省 {P._WIN_RATE_DEFAULT:g}；{len(P._WIN_RATE)} 项单独设（见主表）"],
             ["`yaku_pph`", "`PotentialConfig.yaku_pph`", "把「番」换成「分」的汇率", f"{CFG.yaku_pph}"],
-            ["偏好", "`_YAKU_PREF`（缺省 1.0）", "项间偏好（手拍初值，见下节）", "1.4 / 1.5 / 3.0 / 2.33"],
+            ["偏好", "`_YAKU_PREF`（缺省 1.0）", "项间偏好（2026-12-15 用户定，见下节）",
+             f"{len(P._YAKU_PREF)} 项 ≠ 1.0（见下节）"],
             ["`yaku_pref_scale`", "`PotentialConfig.yaku_pref_scale`",
              "**全局量级**旋钮，不动项间比例", f"{CFG.yaku_pref_scale}"],
         ]))
@@ -234,18 +238,17 @@ def main() -> int:
         f"{sum(full[k] for k in YAKUMAN if k not in DEAD) / live_total * 100:.1f}%。")
     add("")
 
-    add("## 项间偏好 `_YAKU_PREF`（手拍初值，已不是硬约束）")
+    add("## 项间偏好 `_YAKU_PREF`（2026-12-15 00:12 用户逐项定）")
     add("")
-    add("2026-12-14 晚删掉了 `tests/test_potential.py` 里钉住「四条满分关系」的断言："
-        "那些相等 / 1.4 倍只是按经验手拍的粗值，接下来要按项间比例微调。"
-        "下表是当前取值，供改的时候对照：")
+    add("2026-12-14 晚删掉了 `tests/test_potential.py` 里钉住「四条满分关系」的断言，这些数不再要求互相成比例。"
+        "2026-12-15 00:12 用户给了一份逐项清单，本表已按它改：")
     add("")
     out.extend(_table(
         ["役", "偏好", "满分"],
         [[k, f"{v:g}", f"{full[k]:.2f}"] for k, v in P._YAKU_PREF.items()]))
     add("")
-    add("没列的项偏好都是 1.0（原样按番数）。**四暗刻的偏好 2.33 是 0.70/0.30 的和率补偿**——"
-        "它和率只有别人的 3/7。")
+    add("没列的项偏好都是 1.0（原样按番数）。**和率**也按同批清单逐项改了（`_WIN_RATE` 的 7 项，"
+        f"缺省 {P._WIN_RATE_DEFAULT:g}；见满分主表「和率」列）。")
     add("")
 
     add("## 名义总分 vs 实际生效")
@@ -324,7 +327,7 @@ def main() -> int:
         [
             ["某项的番", "`potential.py` `_PROB_HAN`", "番数直接乘进满分"],
             ["某项的和率", "`potential.py` `_WIN_RATE`", "缺省 0.70，只列偏离项；加一项即可，不用动 `_score`"],
-            ["某项的偏好", "`potential.py` `_YAKU_PREF`", "项间偏好（手拍初值）；2026-12-14 晚已删满分关系断言，可自由调"],
+            ["某项的偏好", "`potential.py` `_YAKU_PREF`", "项间偏好（2026-12-15 用户逐项定）；满分关系断言已删，可自由调"],
             ["全局量级", "`yaku_pref_scale`（config）",
              f"不动项间比例；**当前 {CFG.yaku_pref_scale}**（0.10.0 扫参定档）"],
             ["曲线形状", "`potential.py` `_PROB_CURVE`", "只影响 0→1 的长法，不影响满分；x 已重标成 0~1"],
@@ -336,8 +339,8 @@ def main() -> int:
 
     add("## 附：2026-12-13 的逐项和率推值（**未采用**）")
     add("")
-    add("口径 B 统一取 0.70 后，下表**不参与计算**，只留作将来逐项重标的起点。"
-        "全部是**推的**，国士 70% 是用户给的锚点，其余按典型听牌张数递减。")
+    add("口径 B 初版统一取 0.70；2026-12-15 00:12 用户已逐项调了 7 项（见满分主表）。"
+        "下表是 2026-12-13 的推值，**从未参与计算**。")
     add("")
     pairs = list(OLD_WIN_RATE.items())
     half = (len(pairs) + 1) // 2
@@ -351,17 +354,12 @@ def main() -> int:
 
     add("## 待办")
     add("")
-    add("1. **项间比例（`_YAKU_PREF`）**：量级已定 "
-        f"{CFG.yaku_pref_scale}（0.10.0），下一步才是调各役的相对价。扫参显示的"
-        "分配问题是染手 / 对对和吃掉了绝大部分放大倍数（混一色副露 ×3.2、"
-        "对对和副露 ×2.3），而门清三色 / 平和 / 七对子 / 立直全在掉——这就是"
-        "偏好系数要处理的事，不是量级。")
-    add("2. **和率逐项重标**：`_WIN_RATE` 加项即可，不用动 `_score`。"
-        "上表那 24 个推值是起点，不是标定结果。")
-    add("3. **`Weights.yaku` / `potential_pts_per_point` 是否重标**："
+    add("1. **`_YAKU_PREF` / `_WIN_RATE`（2026-12-15 00:12 用户逐项定）**：手调，未 A/B。"
+        "下一轮用 `quad --group 4` 判它（不是再改表）。")
+    add("2. **`Weights.yaku` / `potential_pts_per_point` 是否重标**："
         f"量级定在 {CFG.yaku_pref_scale} 之后，这两处还没有对照数据——"
         "要判它得另跑一轮（把 `Weights.yaku` 纳入扫描）。")
-    add("4. **大四喜死项**：删掉 `_PROB_HAN` 那行，或接线。"
+    add("3. **大四喜死项**：删掉 `_PROB_HAN` 那行，或接线。"
         "留着的代价是每个读表的人都得知道它不算数。")
     add("")
 
