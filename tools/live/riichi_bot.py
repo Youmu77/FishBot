@@ -410,6 +410,10 @@ def main() -> int:
         games = int(args[args.index("--games") + 1])
     #: 每半庄随机的 `meld.speed_weight`。**只改鸣牌口径**（`meld.py:2473`），
     #: 打牌层不读它——`_speed_weights` 走的是 `plan.speed`，不是这个。
+    #: **0.10.6 起基线为 1.10~1.60**（2026-12-15 第二轮 2×2：1.10~1.60 − 1.35~1.80
+    #: 主效应顺位 −0.0306（t −2.65）、奖励 +1.807（t +3.02）；与 `yaku_pref_scale` 0.35
+    #: 配套的四格最好 1.10~1.60×0.35 = 2.4424；交互不过线，0.35 档 3−1 −0.0220（t −1.38）。
+    #: 表 `测试报告/yaku_pref_scale-speed_range-2x2-8000-2026-12-15.md`。以下为旧 1.35~1.80 来历：
     #: 区间来自 12 档细扫（`_tmp_logs/scan_speed_weight_6000_fine.txt`，500 种子/档）：
     #: 1.35~1.85 顺位 2.493~2.522、全部 |t| < 1.2；满1 副露 27.8%~39.5%
     #: （人类 35~40%，见 `meld.py:504`），满2 9.4%~14.3%（人类 15%）。
@@ -429,7 +433,7 @@ def main() -> int:
         n += 1
         if jitter:
             #: 每半庄重设一次，不按局——同一半庄内风格一致，局与局之间不可比。
-            meld.configure(speed_weight=round(rng.uniform(1.35, 1.80), 3))
+            meld.configure(speed_weight=round(rng.uniform(1.10, 1.60), 3))
         label = "不限场数" if games <= 0 else f"共 {games} 场"
         print(f"\n=== 第 {n} 场（{label}）"
               f"speed_weight={meld.current().speed_weight:.3f} ===")

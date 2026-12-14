@@ -1191,9 +1191,9 @@ def main() -> int:
     #: 0.10.4 手调值 A/B 用的开关；默认 False 不改变现役。
     _legacy = PotentialConfig(yaku_legacy=True)
     _current = PotentialConfig()
-    check("yaku_legacy 的旧满分合计 = 2,038.70（scale 0.5）",
+    check("yaku_legacy 的旧满分合计 = 1,427.09（默认 scale 0.35）",
           round(sum(_pot._full_value(k, _legacy) for k in _pot._PROB_HAN), 2),
-          2038.70)
+          1427.09)
     check("yaku_legacy 用 0.10.3 旧表：役牌 / 三色 / 三暗刻 与现役不同",
           [_pot._full_value(k, _legacy) != _pot._full_value(k, _current)
            for k in ("役牌", "三色", "三暗刻")], [True, True, True])
@@ -1201,6 +1201,12 @@ def main() -> int:
           _pot._full_value("七对子", _legacy),
           _pot._full_value("七对子", _current))
     check("默认 yaku_legacy=False", PotentialConfig().yaku_legacy, False)
+    #: 0.10.6 基线：yaku_pref_scale 默认 0.5 → 0.35（0.10.5 第二轮 2×2 第四格）。
+    check("默认 yaku_pref_scale = 0.35（0.10.6 基线）",
+          PotentialConfig().yaku_pref_scale, 0.35)
+    check("默认新表满分合计 = 2,120.36（6,058.17 × 0.35）",
+          round(sum(_pot._full_value(k, _current) for k in _pot._PROB_HAN), 2),
+          2120.36)
 
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     return 1 if fail else 0
