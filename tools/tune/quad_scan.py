@@ -39,7 +39,13 @@
 ## 看什么
 
 每个配置一行：`顺位`（以 2.5 为中心）、`t`（相对 2.5）、`奖励`（四家和为 0，
-直接看正负）、`t`。
+直接看正负）、`t`；再加和了 / 打点 / 放铳 / 立直 / 鸣牌 / 杠 / 满 1~3。
+
+**另出两张役种表**（`split_open`）：每役每档的达成次数，役名带 `(门清)` /
+`(副露)` 后缀；食い下がり的六役（混一色 / 清一色 / 一通 / 三色 / 混全带 /
+纯全带）再单独拆一张，带「副露占比」行。役种是**现算的**——`hora` 事件里
+riichienv 不写 `yaku`，所以拿事件流重放四家手牌再调 `yaku.score_yaku`
+（复用 `lineup_2v2.analyze`，别复制）。**不含宝牌**（宝牌是番不是役）。
 
 **`t` 是单样本口径**：`(顺位 − 2.5) / (种子间标准差 / √种子数)`，不是配对差。
 它比 2v2 的配对 `t` 钝，所以**扫参只用来粗排**——把明显好和明显差的挑出来，
@@ -64,6 +70,7 @@ import concurrent.futures as cf
 import os
 import random
 import statistics
+from collections import Counter
 
 from duel import _reward          # noqa: E402
 from quad import _build           # noqa: E402
@@ -75,8 +82,15 @@ SIDE = ("rank", "score", "wins", "deals", "riichis", "melds", "kans", "win_pts")
 def work(task):
     seed, seat_cfg = task
     from run_env import play_lineup
+    #: 役种统计**复用 `lineup_2v2.analyze`**——全项目只有这一份「把事件流重放成
+    #: 手牌、再调 `yaku.score_yaku` 现算」的实现。`hora` 事件里 riichienv 不写
+    #: `yaku`，所以自己复制一份的话，两份漂了没有任何东西会报错。
+    #: `split_open=True` 让役名带 `(门清)` / `(副露)` 后缀。
+    from lineup_2v2 import analyze
 
-    r = play_lineup(seed, {s: c for s, (c, _i) in seat_cfg.items()})
+    r = play_lineup(seed, {s: c for s, (c, _i) in seat_cfg.items()},
+                    keep_log=True)
+    yak = analyze(r["mjai_log"], {0, 1, 2, 3}, split_open=True)["seats"]
     out = {}
     for seat, (_c, idx) in seat_cfg.items():
         s = r["seats"][seat]
@@ -85,6 +99,7 @@ def work(task):
         row["kyoku"] = len(s["per_kyoku"])
         for n in (1, 2, 3):
             row[f"m{n}"] = sum(1 for c in s["per_kyoku"] if c >= n)
+        row["yaku"] = yak[seat]["yaku"]
         out[seat] = (idx, row)
     return {
         "seed": seed,
@@ -94,6 +109,17 @@ def work(task):
         "illegal": r["illegal"],
         "seats": out,
     }
+
+
+def _label(kw) -> str:
+    """配置的一行标签。`_build` 走的两个分支返回的东西不一样：档位名那个分支
+    返回字符串（`all`），字段覆盖那个分支返回 `{字段: 值}` 的 dict。两种都要能打。
+    """
+    if isinstance(kw, str):
+        return kw
+    if not kw:
+        return "-"
+    return ",".join(str(v) for v in kw.values())
 
 
 def _schedule(cfgs, seeds_list, mixer: int):
@@ -228,7 +254,8 @@ def main() -> int:
 
     #: 每配置收自己的座位场。
     acc = [dict(rank=[], reward=[], score=0, wins=0, deals=0, riichis=0,
-                melds=0, kans=0, kyoku=0, m1=0, m2=0, m3=0, win_pts=0)
+                melds=0, kans=0, kyoku=0, m1=0, m2=0, m3=0, win_pts=0,
+                yaku=Counter())
            for _ in cfgs]
     #: 按种子聚合：同一个种子的 4 场是同一副牌山，高度相关，标准误要按种子算。
     per_seed: dict[int, dict[int, dict]] = {}
@@ -243,6 +270,7 @@ def main() -> int:
             for k in ("wins", "deals", "riichis", "melds", "kans",
                       "kyoku", "m1", "m2", "m3", "win_pts"):
                 a[k] += row[k]
+            a["yaku"].update(row["yaku"])
             d = slot.setdefault(idx, {"rank": [], "reward": []})
             d["rank"].append(row["rank"])
             d["reward"].append(row["reward"])
@@ -285,6 +313,46 @@ def main() -> int:
         print(f"\n这一张的 |t| > 2 才算分得开。**扫参只用来粗排**：配置之间不同桌、"
               f"对手组成不同，`t` 是单样本口径（相对 2.5），比 2v2 的配对 t 钝；"
               f"入围的再上 2v2 / group 4 精测。出错 {bad} 次。")
+
+    # ── 役种达成次数 ──
+    #: `split_open=True` 已经把每个役拆成 `(门清)` / `(副露)` 两条。食い下がり
+    #: 的六役靠这个才看得清「副露减番的达成」和「门清达成的达成」各多少次；
+    #: 不分的话同一个役名混着两种番数，读不出「做牌倾向」偏在哪一侧。
+    labels = [_label(kw) for _c, kw in cfgs]
+    tot = Counter()
+    for idx in range(n_cfg):
+        tot.update(acc[idx]["yaku"])
+    print("\n## 役种达成次数（`split_open`，门清 / 副露分开）")
+    print(f"\n每档 {n * 4 // n_cfg} 座位场（≈ {n // n_cfg} 场对局的份额）；"
+          f"分母见「和了」一行。")
+    print("\n| 役 | " + " | ".join(labels) + " | 合计 |")
+    print("|---|" + "---|" * len(labels) + "---|")
+    print("| **和了** | " + " | ".join(str(a["wins"]) for a in acc)
+          + f" | {sum(a['wins'] for a in acc)} |")
+    for k in sorted(tot, key=lambda x: (-tot[x], x)):
+        print(f"| {k} | " + " | ".join(str(a["yaku"].get(k, 0)) for a in acc)
+              + f" | {tot[k]} |")
+
+    # ── 食い下がり六役 ──
+    #: 名字用 `yaku.score_yaku` 的写法（`混全带幺九` / `一气通贯` / `三色同顺`），
+    #: 不是 `potential.py` 的短名（`混全带` / `一通` / `三色`）。两边是两张表，
+    #: 抄错名字不会报错、只会静默出 0——第一版就是这么错的。
+    SASHI = ("混一色", "清一色", "一气通贯", "三色同顺",
+             "混全带幺九", "纯全带幺九")
+    print("\n### 食い下がり六役：门清 / 副露拆分")
+    print("\n| 役 | 达成 | " + " | ".join(labels) + " |")
+    print("|---|---|" + "---|" * len(labels))
+    for name in SASHI:
+        for tag in ("门清", "副露"):
+            key = f"{name}({tag})"
+            print(f"| {name} | {tag} | "
+                  + " | ".join(str(a["yaku"].get(key, 0)) for a in acc) + " |")
+        share = []
+        for a in acc:
+            mo = a["yaku"].get(f"{name}(门清)", 0)
+            op = a["yaku"].get(f"{name}(副露)", 0)
+            share.append(f"{op / (mo + op):.0%}" if mo + op else "-")
+        print(f"| {name} | 副露占比 | " + " | ".join(share) + " |")
     return 0
 
 
