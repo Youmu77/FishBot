@@ -8,7 +8,7 @@
 所以改了那边重跑本脚本，文档不会和代码漂——2026-12-14 之前这份文档漂过一次
 （写着「口径 B 待做」的旧表 + 计划中的国士公式，而代码早已是另一套）。
 
-脚本开头几条 assert 是**文档与代码的一致性闸**：项数变了、四条满分关系不成立、
+脚本开头几条 assert 是**文档与代码的一致性闸**：项数变了、
 `大四喜` 被接线了，都会在这里失败，而不是安静地写出一份过时的表。
 """
 from __future__ import annotations
@@ -119,20 +119,8 @@ def main() -> int:
     dead_total = sum(full[k] for k in DEAD)
     live_total = total - dead_total
 
-    #: 四条满分关系由 `tests/test_potential.py` 常驻钉住，这里再核一遍——
-    #: 文档里的「关系」表不能凭记忆写。
-    rel = [
-        ("三色 = 一通 × 1.4", full["三色"], full["一通"] * 1.4),
-        ("对对和 = 混一色", full["对对和"], full["混一色"]),
-        ("混老头 = 三色同刻", full["混老头"], full["三色同刻"]),
-        ("混老头 = 小三元", full["混老头"], full["小三元"]),
-        ("混老头 = 清一色", full["混老头"], full["清一色"]),
-        ("役满八项全相等", min(full[k] for k in YAKUMAN),
-         max(full[k] for k in YAKUMAN)),
-        ("役满 = 国士", min(full[k] for k in YAKUMAN), full["国士"]),
-    ]
-    for label, a, b in rel:
-        assert abs(a - b) < 1e-9, f"满分关系不成立：{label}（{a} vs {b}）"
+    #: 2026-12-14 晚：「四条满分关系」的断言连同 `tests/test_potential.py` 里那份一起删了
+    #: ——偏好是手拍粗值，接下来要按项间比例微调。
 
     #: `大四喜` 目前不接线。它一旦被接线，这一行会失败——那时要回来改文档。
     src = Path(P.__file__).read_text(encoding="utf-8")
@@ -161,7 +149,7 @@ def main() -> int:
             ["番数", "`_PROB_HAN`", "役本身的番（门清口径）", "1~13"],
             ["和率", "`_WIN_RATE`（缺省 0.70）", "满进度听牌后能不能和出去", "0.70；四暗刻 0.30"],
             ["`yaku_pph`", "`PotentialConfig.yaku_pph`", "把「番」换成「分」的汇率", f"{CFG.yaku_pph}"],
-            ["偏好", "`_YAKU_PREF`（缺省 1.0）", "四条满分关系反解出的项间偏好", "1.0 / 1.4 / 1.5 / 3.0 / 2.33"],
+            ["偏好", "`_YAKU_PREF`（缺省 1.0）", "项间偏好（手拍初值，见下节）", "1.4 / 1.5 / 3.0 / 2.33"],
             ["`yaku_pref_scale`", "`PotentialConfig.yaku_pref_scale`",
              "**全局量级**旋钮，不动项间比例", f"{CFG.yaku_pref_scale}"],
         ]))
@@ -229,17 +217,17 @@ def main() -> int:
         f"{sum(full[k] for k in YAKUMAN if k not in DEAD) / live_total * 100:.1f}%。")
     add("")
 
-    add("## 四条满分关系（常驻测试钉住）")
+    add("## 项间偏好 `_YAKU_PREF`（手拍初值，已不是硬约束）")
     add("")
-    add("2026-12-14 用户给的口径，由 `tests/test_potential.py` 精确断言，本脚本也核一遍：")
+    add("2026-12-14 晚删掉了 `tests/test_potential.py` 里钉住「四条满分关系」的断言："
+        "那些相等 / 1.4 倍只是按经验手拍的粗值，接下来要按项间比例微调。"
+        "下表是当前取值，供改的时候对照：")
     add("")
     out.extend(_table(
-        ["关系", "左", "右", "比值"],
-        [[label, f"{a:.2f}", f"{b:.2f}", f"{a / b:.4f}"] for label, a, b in rel]))
+        ["役", "偏好", "满分"],
+        [[k, f"{v:g}", f"{full[k]:.2f}"] for k, v in P._YAKU_PREF.items()]))
     add("")
-    add("第一条是三色贵 40%；第二条把对对和抬到混一色的价；第三条把三个 2 番组合役抬到"
-        "清一色的价（否则「两刻一对」永远比不上「六张同花」）；第四条保证役满之间不因"
-        "和率差而互相压制。**四暗刻的偏好 2.33 不是偏好，是 0.70/0.30 的补偿**——"
+    add("没列的项偏好都是 1.0（原样按番数）。**四暗刻的偏好 2.33 是 0.70/0.30 的和率补偿**——"
         "它和率只有别人的 3/7。")
     add("")
 
@@ -319,7 +307,7 @@ def main() -> int:
         [
             ["某项的番", "`potential.py` `_PROB_HAN`", "番数直接乘进满分"],
             ["某项的和率", "`potential.py` `_WIN_RATE`", "缺省 0.70，只列偏离项；加一项即可，不用动 `_score`"],
-            ["某项的偏好", "`potential.py` `_YAKU_PREF`", "四条满分关系靠它维持，改完测试会失败——那是提醒"],
+            ["某项的偏好", "`potential.py` `_YAKU_PREF`", "项间偏好（手拍初值）；2026-12-14 晚已删满分关系断言，可自由调"],
             ["全局量级", "`yaku_pref_scale`（config）",
              f"不动项间比例；**当前 {CFG.yaku_pref_scale}**（0.10.0 扫参定档）"],
             ["曲线形状", "`potential.py` `_PROB_CURVE`", "只影响 0→1 的长法，不影响满分"],

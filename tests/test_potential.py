@@ -1136,26 +1136,17 @@ def main() -> int:
     check("`_score_prog`：开着时 = 满分 × 进度",
           round(_pot._score_prog("混老头", 0.5, _on, 0.0), 6),
           round(_pot._full_value("混老头", _on) * 0.5, 6))
-    #: ── 口径 B 的四条满分关系（2026-12-14 用户口径）──
+    #: ── `yaku_pref_scale` 只整体缩放 ──
     #:
-    #: 和率统一 0.70（四暗刻 0.30）之后，满分 = 番 × 和率 × pph × 偏好，
-    #: 四条关系必须精确成立；`yaku_pref_scale` 只整体缩放、不影响比值。
-    _F = {k: _pot._full_value(k, _on) for k in _pot._PROB_HAN}
-    check("满分：三色 = 一通 × 1.4",
-          round(_F["三色"] / _F["一通"], 9), 1.4)
-    check("满分：对对和 = 混一色",
-          round(_F["对对和"] / _F["混一色"], 9), 1.0)
-    check("满分：混老头 = 三色同刻 = 小三元 = 清一色",
-          [round(_F[k] / _F["清一色"], 9)
-           for k in ("混老头", "三色同刻", "小三元")], [1.0, 1.0, 1.0])
-    check("满分：役满全部 = 国士",
-          [round(_F[k] / _F["国士"], 9)
-           for k in ("大三元", "四暗刻", "清老头", "小四喜",
-                     "大四喜", "字一色", "绿一色")], [1.0] * 7)
+    #: 2026-12-14 晚：`_YAKU_PREF` 的项间比例是手拍粗值，接下来要微调，
+    #: 原先钉住四条满分关系（三色 = 一通 × 1.4 等）的断言已删除。
+    #: 这里只留「scale 只整体缩放」这一条性质——它不管各项之间该是几比几。
+    _unscaled = PotentialConfig(yaku_pph=38.521, yaku_pref_scale=1.0)
     _scaled = PotentialConfig(yaku_pph=38.521, yaku_pref_scale=0.5)
-    check("`yaku_pref_scale` 只整体缩放，不动比值",
-          round(_pot._full_value("三色", _scaled)
-                / _pot._full_value("一通", _scaled), 9), 1.4)
+    check("`yaku_pref_scale` 只整体缩放：每一项都 ×0.5",
+          [round(_pot._full_value(k, _scaled)
+                 / _pot._full_value(k, _unscaled), 9)
+           for k in _pot._PROB_HAN], [0.5] * len(_pot._PROB_HAN))
     check("`yaku_pph>0` 时有曲线的 16 项都不再返回 raw",
           [k for k in _pot._PROB_HAN if k in _pot._PROB_CURVE
            and _pot._score(k, 1.234, _on) == 1.234], [])
