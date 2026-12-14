@@ -82,7 +82,7 @@ import statistics                 # noqa: E402
 from dataclasses import replace   # noqa: E402
 
 import knobs                      # noqa: E402  （tools/game，上面已在 path 里）
-from duel import _cfg, _reward    # noqa: E402
+from duel import CONFIGS, _cfg, _reward, _TIER_LAYERS, _YAKU_TIERS    # noqa: E402
 from stats import mean_se, t_pair, t_stat   # noqa: E402  （同目录 stats.py）
 
 SIDE = ("rank", "score", "wins", "deals", "riichis", "melds", "kans")
@@ -90,6 +90,11 @@ SIDE = ("rank", "score", "wins", "deals", "riichis", "melds", "kans")
 
 def _build(spec: str):
     """`tenkei_bonus=1.8,meld_threshold=3.3` → 现役默认 + 这两处覆盖。
+
+    **也可以直接给档位名**（2026-12-14 补）：`all` / `meld-only` / `off` /
+    `off+plan`（`duel._TIER_LAYERS`）、`yaku-grad` / `yaku-old`（`duel._YAKU_TIERS`）
+    以及 `CONFIGS` 里的名字都认，整份取、不叠覆盖。冒烟就是四档同台：
+    `quad.py --n 40 --group 4 all meld-only off off+plan`。
 
     元组字段用冒号分隔：`kan_draw_by_shanten=1.5:0.5:0.12:0.04:0.05`。
 
@@ -106,6 +111,11 @@ def _build(spec: str):
     **基座是 `all`**（2026-12-11 起）：它自己就含 planner 和 value depth 1，四个
     gain 都乘在真实的场况上。`all+plan` 别名已删（见 `duel._TIER_LAYERS`）。
     """
+    #: 档位名直接整份取（2026-12-14 补）：冒烟要四档同台，写 `all` / `off` 比写
+    #: 一串 `enabled=false` 干净，也和 `duel.py` / `baseline.py` 的档名一致。
+    if (spec in _TIER_LAYERS or spec in _YAKU_TIERS
+            or any(spec == n for n, _c in CONFIGS)):
+        return _cfg(spec), spec
     base = _cfg("all")
     tup = list(base)
     parsed, raw = knobs.parse(spec)
