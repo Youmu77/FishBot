@@ -1,126 +1,95 @@
-"""副露判据的三个增量在真实对局里是什么数。
+"""`value_weight` 的行为探针：看这一维改变了哪些鸣牌动作。
 
-    python tools/check/probe_meld_value.py 30
+    python tools/check/probe_meld_value.py [种子数]
 
-「三元组」= `MeldValue` 的 `(d_speed, d_points, d_safety)`。现在只有 `d_speed`
-是真填的（值就是向听差 `drop`），另外两个恒 0——所以这个脚本测出来会是
-「一维真、两维零」，那本身就是结论：`V` 现在只被速度这一维决定，而它跟
-`route_cost` 根本不在一个量级上。
+对每个 `meld.value_weight` 档（0 / 0.15 / 0.3）跑**同一批种子、四席同配置**，统计：
+`should_meld` 的调用与采纳、`d_value` 的正负分布、采纳时打中张 / 幺九字的比例、
+副露率与和牌 / 放铳 / 立直率。用途是「役种参数重标前只看行为」的阶段。
 
-一并记录 `route_cost`、`level` 和最终的 `V`，看清是哪一项在压着判据。
+**不要拿它的顺位当强弱证据**——种子少、四席同配置，它只回答「动作变没变」。
+另：`value_weight > 0` 时每场约 2.4 s（默认档 0.5 s），50 种子 × 3 档要 6 分钟。
 """
-from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "game"))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools" / "tune"))
+sys.path.insert(0, str(ROOT / "tools" / "game"))
 
-import concurrent.futures as cf
-import os
-from collections import Counter
+import quad  # noqa: E402
+from run_env import play_lineup  # noqa: E402
+
+import mjbot.act as act  # noqa: E402
+import mjbot.meld as meld  # noqa: E402
 
 
-def work(seed: int) -> list[dict]:
-    import mjbot.act as act_mod
-    import mjbot.meld as meld
-    import run_env
+def run(n_seeds: int, tiers=(0.0, 0.15, 0.3)) -> None:
+    stats = {}
 
-    meld.configure(enabled=True)
+    def reset():
+        stats.clear()
+        stats.update(calls=0, take=0, take_pon=0, dv_pos=0, take_pos=0,
+                     accept_calls=0, accept_ok=0, discard_mid=0, discard_yao=0,
+                     melds=0, kyoku=0, wins=0, deals=0, riichis=0)
 
-    orig = act_mod.should_meld
-    rows: list[dict] = []
+    orig_should = meld.should_meld
+    orig_accept = act._meld_accept
 
-    def spy(v, ctx, cfg=None, level=0.0):
-        d = orig(v, ctx, cfg, level)
-        rows.append({
-            "d_speed": v.d_speed,
-            "d_points": v.d_points,
-            "d_safety": v.d_safety,
-            "n_melds": ctx.n_melds,
-            "turn": ctx.turn,
-            "left": ctx.tiles_left,
-            "level": level,
-            "score": d.score,
-            "take": bool(d.take),
-            "kind": ctx.meld_kind,
-        })
+    def should_patch(v, ctx, cfg=None, level=0.0):
+        d = orig_should(v, ctx, cfg, level)
+        stats["calls"] += 1
+        if v.d_value > 0:
+            stats["dv_pos"] += 1
+        if d.take:
+            stats["take"] += 1
+            if ctx.meld_kind == "pon":
+                stats["take_pon"] += 1
+            if v.d_value > 0:
+                stats["take_pos"] += 1
         return d
 
-    act_mod.should_meld = spy
+    def accept_patch(t, kind, win_tile, after_counts, banned, consumed):
+        ok, discard = orig_accept(t, kind, win_tile, after_counts, banned, consumed)
+        stats["accept_calls"] += 1
+        if ok:
+            stats["accept_ok"] += 1
+            if discard is not None:
+                if 9 <= discard < 27:
+                    stats["discard_mid"] += 1
+                elif discard >= 27 or discard % 9 in (0, 8):
+                    stats["discard_yao"] += 1
+        return ok, discard
+
+    act._meld_accept = accept_patch
+    act.should_meld = should_patch
     try:
-        run_env.play_one(seed)
+        for vw in tiers:
+            cfg, _ = quad._build(f"meld.value_weight={vw}")
+            reset()
+            for seed in range(n_seeds):
+                r = play_lineup(seed, {s: cfg for s in range(4)})
+                for seat in range(4):
+                    st = r["seats"][seat]
+                    stats["melds"] += st["melds"]
+                    stats["kyoku"] += len(st["per_kyoku"])
+                    stats["wins"] += st["wins"]
+                    stats["deals"] += st["deals"]
+                    stats["riichis"] += st["riichis"]
+            k = max(1, stats["kyoku"])
+            print(f"vw={vw:<4}  should_meld={stats['calls']:5d}  take={stats['take']:4d}"
+                  f" (pon {stats['take_pon']:4d})  dv>0={stats['dv_pos']:5d}"
+                  f"  take&dv>0={stats['take_pos']:4d}")
+            print(f"          accept={stats['accept_calls']:5d} ok={stats['accept_ok']:4d}"
+                  f"  打中张={stats['discard_mid']:4d} 打幺九字={stats['discard_yao']:4d}")
+            print(f"          melds/kyoku={stats['melds']/k:.4f}  wins/kyoku={stats['wins']/k:.4f}"
+                  f"  deals/kyoku={stats['deals']/k:.4f}  riichi/kyoku={stats['riichis']/k:.4f}"
+                  f"  kyoku={stats['kyoku']}")
     finally:
-        act_mod.should_meld = orig
-        meld.configure(enabled=False)
-    return rows
-
-
-def _q(vals: list[float]) -> str:
-    if not vals:
-        return "-"
-    v = sorted(vals)
-    n = len(v)
-    return (f"{v[0]:.2f} / {v[n // 4]:.2f} / {v[n // 2]:.2f} / "
-            f"{v[3 * n // 4]:.2f} / {v[-1]:.2f}")
-
-
-def main() -> int:
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 30
-    rows: list[dict] = []
-    with cf.ProcessPoolExecutor(max_workers=min(16, os.cpu_count() or 1)) as ex:
-        for part in ex.map(work, [10200 + i for i in range(n)]):
-            rows.extend(part)
-
-    print(f"{n} 场，{len(rows)} 次「有机会鸣」的判定\n")
-    if not rows:
-        print("一次都没走到判据——`_try_meld` 可能根本没被调用。")
-        return 0
-
-    print("| 项 | 分布（最小 / 25% / 中位 / 75% / 最大） |")
-    print("|---|---|")
-    for key, label in (("d_speed", "d_speed（向听差）"),
-                       ("d_points", "d_points"),
-                       ("d_safety", "d_safety"),
-                       ("score", "V"),
-                       ("level", "level")):
-        print(f"| {label} | {_q([r[key] for r in rows])} |")
-
-    print("\nd_speed 取值：")
-    for k, c in sorted(Counter(r["d_speed"] for r in rows).items()):
-        print(f"   {k}  ×{c}")
-    print(f"d_points 非零：{sum(1 for r in rows if r['d_points'])} 次")
-    print(f"d_safety 非零：{sum(1 for r in rows if r['d_safety'])} 次")
-
-    print("\n按副露次数分组（V 中位 / 鸣了几次）：")
-    print("| 已有副露 | 次数 | V 中位 | 鸣了 |")
-    print("|---|---|---|---|")
-    for nm in sorted({r["n_melds"] for r in rows}):
-        sub = [r for r in rows if r["n_melds"] == nm]
-        vs = sorted(r["score"] for r in sub)
-        print(f"| {nm} | {len(sub)} | {vs[len(vs) // 2]:.2f} | "
-              f"{sum(1 for r in sub if r['take'])} |")
-
-    # `d_safety` 只对「正在威胁你」的家算，所以守的时候才该非零。
-    # 这一节是它的验收：攻的时候是 0，守的时候明显为负。
-    print("\n按档位分组（`d_safety` 的验收）：")
-    print("| 档位 | 次数 | d_safety 中位 | d_safety 最小 | d_safety 非零 |")
-    print("|---|---|---|---|---|")
-    for label, lo, hi in (("全攻 0", 0.0, 0.001), ("半押", 0.001, 0.999),
-                          ("全守 1", 0.999, 1.001)):
-        sub = [r for r in rows if lo <= r["level"] < hi]
-        if not sub:
-            continue
-        ds = sorted(r["d_safety"] for r in sub)
-        nz = sum(1 for x in ds if x != 0.0)
-        print(f"| {label} | {len(sub)} | {ds[len(ds) // 2]:.2f} | "
-              f"{ds[0]:.2f} | {nz} |")
-
-    print(f"\n鸣牌种类：{dict(Counter(r['kind'] for r in rows))}")
-    print(f"总计鸣了 {sum(1 for r in rows if r['take'])} 次 / {len(rows)} 次机会")
-    return 0
+        act._meld_accept = orig_accept
+        act.should_meld = orig_should
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(int(sys.argv[1]) if len(sys.argv) > 1 else 50)
