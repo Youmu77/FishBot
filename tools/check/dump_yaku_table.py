@@ -22,6 +22,10 @@ sys.path.insert(0, str(ROOT))
 from mjbot import potential as P
 
 CFG = P.PotentialConfig()
+#: 满分表按**公式原值**算（`scale = 1.0`），不按当前默认——这样 24 项的满分是
+#: 「番数 × 和率 × pph × 偏好」的定义值，和 `yaku_pref_scale` 取多少无关；后者
+#: 是量级旋钮，实际分值是表值 × 它。当前默认写在下面的说明里。
+FULL_CFG = P.replace(CFG, yaku_pref_scale=1.0) if hasattr(P, "replace") else CFG
 
 #: 役名 → `PotentialConfig` 里那个「旧字段」。
 #: **口径 B 下这些字段只在 `yaku_pph = 0` 时被读**（当 fallback），改它们不再
@@ -110,7 +114,7 @@ def main() -> int:
     assert set(P._PROB_HAN) == set(P.YAKU_KEYS), "_PROB_HAN 与 YAKU_KEYS 不同集"
     assert CFG.yaku_pph > 0.0, "yaku_pph = 0 时本表不成立（走的是旧字段路线）"
 
-    full = {k: P._full_value(k, CFG) for k in P.YAKU_KEYS}
+    full = {k: P._full_value(k, FULL_CFG) for k in P.YAKU_KEYS}
     total = sum(full.values())
     dead_total = sum(full[k] for k in DEAD)
     live_total = total - dead_total
@@ -184,7 +188,8 @@ def main() -> int:
     add("## 满分主表（24 项）")
     add("")
     add("按 `YAKU_KEYS` 顺序（= `DiscardOption.yaku_split` 的列序，**线上契约**）。"
-        "`yaku_pref_scale = 1.0`。")
+        "**表值是公式原值**（`yaku_pref_scale = 1.0`）；当前默认 "
+        f"`{CFG.yaku_pref_scale}`，实际分值是本表 × {CFG.yaku_pref_scale}。")
     add("")
     rows = []
     for i, k in enumerate(P.YAKU_KEYS, 1):
@@ -278,7 +283,13 @@ def main() -> int:
         "**不用满分总量比的 0.125**，因为进度分布不同（低进度样本多，均值比不等于满分比）。")
     add("")
     add("`yaku_pref_scale` 只整体平移、**不动项与项之间的比例**——所以扫它和扫「役种相对价值」"
-        "是两件正交的事：先定量级，再谈项间比例。**具体扫参方案待定（用户 2026-12-14）。**")
+        "是两件正交的事：先定量级，再谈项间比例。")
+    add("")
+    add(f"**已扫完并定档（2026-12-14，0.10.0）**：20 档 × 16,000 半庄。"
+        f"0.2~0.65 顺位彼此分不开（相邻 `t` < 1）、0.7 以上一致变差"
+        f"（`t` +3.3~+6.8）。**默认取 {CFG.yaku_pref_scale}**——落在「顺位分不开」"
+        f"段的中段，做役已明显增强（混一色副露每千座位场 54 → 118），副露量还没"
+        f"到人类上沿。表在 `测试报告/yaku_pref_scale-扫描-2026-12-14.md`。")
     add("")
     add("**`yaku_pph` 和 `yaku_pref_scale` 数学等价**（都在 `_full_value` 里当乘法因子），"
         "但扫量级只能用后者：`yaku_pph = 0` 是「关闭口径 B」的哨兵（`_score` 判 `> 0`），"
@@ -309,7 +320,8 @@ def main() -> int:
             ["某项的番", "`potential.py` `_PROB_HAN`", "番数直接乘进满分"],
             ["某项的和率", "`potential.py` `_WIN_RATE`", "缺省 0.70，只列偏离项；加一项即可，不用动 `_score`"],
             ["某项的偏好", "`potential.py` `_YAKU_PREF`", "四条满分关系靠它维持，改完测试会失败——那是提醒"],
-            ["全局量级", "`yaku_pref_scale`（config）", "不动项间比例；**当前 1.0 = 未校**"],
+            ["全局量级", "`yaku_pref_scale`（config）",
+             f"不动项间比例；**当前 {CFG.yaku_pref_scale}**（0.10.0 扫参定档）"],
             ["曲线形状", "`potential.py` `_PROB_CURVE`", "只影响 0→1 的长法，不影响满分"],
             ["加和形状", "`yaku_parts` 里对应那段", "`_triple_sum` / `_grp_points` 是共用纯函数"],
             ["加一个新役", "4 处", "`YAKU_KEYS`、`yaku_parts`、`_PROB_HAN`、（曲线 或 `_score_prog`）；`YAKU_KEYS` 顺序是线上契约"],
@@ -333,12 +345,16 @@ def main() -> int:
 
     add("## 待办")
     add("")
-    add("1. **`yaku_pref_scale` 扫参**：起点 0.146（= 6.83× 反解），方案待定。"
-        "扫它之前先把量级定下来，否则项间比例的 A/B 全被量级盖住。")
+    add("1. **项间比例（`_YAKU_PREF`）**：量级已定 "
+        f"{CFG.yaku_pref_scale}（0.10.0），下一步才是调各役的相对价。扫参显示的"
+        "分配问题是染手 / 对对和吃掉了绝大部分放大倍数（混一色副露 ×3.2、"
+        "对对和副露 ×2.3），而门清三色 / 平和 / 七对子 / 立直全在掉——这就是"
+        "偏好系数要处理的事，不是量级。")
     add("2. **和率逐项重标**：`_WIN_RATE` 加项即可，不用动 `_score`。"
         "上表那 24 个推值是起点，不是标定结果。")
-    add("3. **`Weights.yaku` / `potential_pts_per_point` 是否按新量级重标**——取决于第 1 条："
-        "若 `yaku_pref_scale` 拉回旧量级，这两处不用动。")
+    add("3. **`Weights.yaku` / `potential_pts_per_point` 是否重标**："
+        f"量级定在 {CFG.yaku_pref_scale} 之后，这两处还没有对照数据——"
+        "要判它得另跑一轮（把 `Weights.yaku` 纳入扫描）。")
     add("4. **大四喜死项**：删掉 `_PROB_HAN` 那行，或接线。"
         "留着的代价是每个读表的人都得知道它不算数。")
     add("")
