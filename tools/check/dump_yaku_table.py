@@ -163,7 +163,7 @@ def main() -> int:
         ["路", "项数", "形状从哪来", "函数"],
         [
             ["曲线", str(n_curve),
-             "`_PROB_CURVE` 归一化成 `P(x)/P(满) ∈ [0,1]`", "`_score`"],
+             "`_PROB_CURVE`（x 0~1）归一化成 `P(x)/P(满) ∈ [0,1]`", "`_score`"],
             ["加和进度", str(24 - n_curve),
              "`yaku_parts` 那段自己算的 0~1 进度", "`_score_prog`"],
         ]))
@@ -171,6 +171,23 @@ def main() -> int:
     add("**曲线不再决定跨项比例**（那是 0.9.116~0.9.235 的做法，靠 `_PROB_B` 逐项缩放）。"
         "现在曲线只提供「进度 0→1 之间怎么长」，量级全交给上面五个乘数。"
         "`_PROB_B` / `_prob_score` 只剩 `yaku_prob` 那条默认关闭的老路在用。")
+    add("")
+    add("**x 轴 2026-12-14 晚统一重标成 0~1**：节点 x = 旧分值 ÷ `_PROB_XMAX`"
+        "（重标前的末节点；旧分值是 `yaku_pph=0` 时 `yaku_parts` 的 raw，不是番数、"
+        "也不是概率）。`_prob_pct` 入口仍收旧分值、先除该分母；只换刻度，`P(x)` 不变。"
+        "断幺 / 平和的起点略负（−0.0433 / −0.0625），三色 0.0250 起，其余 13 条从 0 起。")
+    add("")
+    _n_eq = sum(1 for k in P._PROB_CURVE
+                if abs(P._PROB_XMAX[k] - getattr(CFG, FIELD[k])) < 1e-9)
+    add(f"16 条里 {_n_eq} 条的上界 == 旧字段值（raw = 字段 × 0~1 进度）；另 {n_curve - _n_eq} 条"
+        "是复合公式或观测上界，不能按旧字段归一（断幺 x 上界 6.6903 vs `danyao_a` 1.538、"
+        "国士 16.2426 vs `kokushi` 20 等）。")
+    add("")
+    out.extend(_table(
+        ["役", "`_PROB_XMAX`（旧 x 上界）", "旧字段值", "相等？"],
+        [[k, f"{P._PROB_XMAX[k]:g}", f"{getattr(CFG, FIELD[k]):g}",
+          "是" if abs(P._PROB_XMAX[k] - getattr(CFG, FIELD[k])) < 1e-9 else "否"]
+         for k in P._PROB_CURVE]))
     add("")
 
     add("## 满分主表（24 项）")
@@ -310,7 +327,8 @@ def main() -> int:
             ["某项的偏好", "`potential.py` `_YAKU_PREF`", "项间偏好（手拍初值）；2026-12-14 晚已删满分关系断言，可自由调"],
             ["全局量级", "`yaku_pref_scale`（config）",
              f"不动项间比例；**当前 {CFG.yaku_pref_scale}**（0.10.0 扫参定档）"],
-            ["曲线形状", "`potential.py` `_PROB_CURVE`", "只影响 0→1 的长法，不影响满分"],
+            ["曲线形状", "`potential.py` `_PROB_CURVE`", "只影响 0→1 的长法，不影响满分；x 已重标成 0~1"],
+            ["曲线 x 轴分母", "`potential.py` `_PROB_XMAX`", "旧分值 → 0~1 的除数（= 重标前末节点）；改它要连 `_PROB_CURVE` 的 x 一起改"],
             ["加和形状", "`yaku_parts` 里对应那段", "`_triple_sum` / `_grp_points` 是共用纯函数"],
             ["加一个新役", "4 处", "`YAKU_KEYS`、`yaku_parts`、`_PROB_HAN`、（曲线 或 `_score_prog`）；`YAKU_KEYS` 顺序是线上契约"],
         ]))
