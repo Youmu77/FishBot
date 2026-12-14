@@ -644,18 +644,6 @@ def seat_at_rank(scores, me: int, rank: int) -> int:
     return order[rank - 1]
 
 
-def target_rank(rank: int, goal: str = "auto") -> int:
-    """要追到第几名。
-
-    返回值 **≥ rank** 就是「已经够了，不用追」——`demand` 拿这个短路。
-    """
-    if goal == "top":
-        return 1
-    if goal == "avoid_last":
-        return 3
-    return max(1, rank - 1)
-
-
 #: 相邻两名之间差多少**点**。
 #:
 #: 奖励函数是 ``RANK_PTS[65, 15, -25, -55] + (score/1000 - 25)``，点数项系数 1/1000

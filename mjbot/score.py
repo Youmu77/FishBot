@@ -10,7 +10,7 @@
 
 import math
 
-from .tiles import DRAGONS, Z_START, name_of
+from .tiles import DRAGONS
 from .yaku import is_yaochu, win_tile_in_shun
 
 # (暗?, 杠?, 幺九?) -> 符

@@ -230,10 +230,6 @@ class GameState:
                 seen.extend(m["tiles"])
         return seen
 
-    def ron_tile(self) -> int | None:
-        """占位：荣和判定不放在状态里，由 act 层看着事件自己判断。"""
-        return None
-
     # ------------------------------------------------------------ 事件
 
     def apply(self, ev: dict) -> None:

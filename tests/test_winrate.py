@@ -23,8 +23,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from mjbot import meld, riichi, winrate
-from mjbot.rule import DEFAULT_WEIGHTS, Weights, score_option
-from mjbot.shape import winning_tiles
+from mjbot.rule import Weights, score_option
 from mjbot.tiles import NAME_TO_ID as N, counts_of
 
 ok = 0

@@ -78,17 +78,6 @@ def ids_of(counts) -> list[int]:
     return out
 
 
-def suit_of(tile_id: int) -> str:
-    """返回 'm' / 'p' / 's' / 'z'（字牌）。"""
-    if tile_id < P_START:
-        return "m"
-    if tile_id < S_START:
-        return "p"
-    if tile_id < Z_START:
-        return "s"
-    return "z"
-
-
 def is_terminal_or_honor(tile_id: int) -> bool:
     return tile_id in YAOCHU
 

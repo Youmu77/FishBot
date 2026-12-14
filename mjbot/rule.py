@@ -935,11 +935,6 @@ def choose_from_options(options, weights: Weights | None = None,
     return choose_option(options, weights, scope).tile
 
 
-def _remaining(counts_after: list[int], seen: list[int], t: int) -> int:
-    """第 t 种牌还剩几张没露面（自己手上 + 全场可见之外）。"""
-    return max(0, 4 - counts_after[t] - seen[t])
-
-
 def chiitoi_decay(eff_chi: int, half: float | None = None) -> float:
     """七对子路线**独有进张**的折价系数，`0 <= 返回 <= 1`。
 

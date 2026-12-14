@@ -13,7 +13,7 @@
 """
 
 from .shape import decompositions
-from .tiles import DRAGONS, DRAGONS_MIN, WINDS, Z_START, name_of
+from .tiles import DRAGONS, DRAGONS_MIN, WINDS, Z_START
 
 # 13 种幺九牌，国士用
 _YAOCHU13 = (0, 8, 9, 17, 18, 26) + tuple(range(27, 34))

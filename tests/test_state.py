@@ -17,7 +17,6 @@ import sys
 sys.path.insert(0, ".")
 
 from mjbot.state import GameState
-from mjbot.tiles import name_of
 
 ok = 0
 fail = 0

@@ -333,6 +333,7 @@ def main() -> int:
         #: **门槛压到 0。** 这一组测的是「鸣完之后打哪张」，不是「该不该鸣」。
         #: `meld_threshold` 2026-12-09 从 2.65 抬到 3.6 之后，用例2（碰 9m 转
         #: 对对和）的 V 落在 3.6 以下，不压门槛就根本走不到打牌那一步。
+        _prev_cfg = _meld.current()
         _meld.configure(cfg=_meld.MeldConfig(enabled=True, meld_when_tenpai=tenpai_ok,
                                             meld_threshold=0.0,
                                             meld_threshold_by_count=None,
@@ -347,7 +348,7 @@ def main() -> int:
             _act._try_meld(s, N[tile], target)
         finally:
             _act.should_meld = orig
-            _meld.configure(enabled=False)
+            _meld.configure(cfg=_prev_cfg)
         return got.get("v"), s
 
 
@@ -745,10 +746,10 @@ def main() -> int:
     print("\n== 鸣完听牌但所有和牌张都无役 ==")
     import mjbot.meld as _meld
 
-    #: **必须显式装一份出厂配置。** 上面 `meld_value()` 那组用例收尾时调的是
-    #: `_meld.configure(enabled=False)`（第 350 行，没复原）——模块一关，
-    #: `_meld_accept` 就退回老的整数门槛路，`V` 和 `yaku_risk_pts` 都不参与，
-    #: 这条测的就不是补丁了。
+    #: **显式装一份配置当护栏。** 0.10.1 之前 `meld_value()` 的 finally 调的是
+    #: `_meld.configure(enabled=False)`，会把整份 MeldConfig 重置成默认值——
+    #: 后面 100 多条用例跑在「模块关着」的基线上。现在它恢复调用前的配置
+    #: （`_meld.configure(cfg=_prev_cfg)`），这里照旧存一份 `_old` 兜底。
     _old = _meld.current()
     _ev = {"type": "dahai", "actor": 1, "pai": "5p"}
     try:
