@@ -20,7 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mjbot.potential import (PotentialConfig, _chanta_dead, _honor_cost,   # noqa: E402
+from mjbot.potential import (PotentialConfig, _chanta_dead, _chanta_new_dead,  # noqa: E402
+                            _chanta_new_total, _honor_cost,
                             _time_ok, _yao_groups, dora_types, han_split,
                             lost_han_if_opened, open_han_if_opened, yaku_parts)
 from mjbot.tiles import counts_of, to_id                  # noqa: E402
@@ -72,7 +73,7 @@ _TEST_SCORES = dict(
 
 def parts(spec: str, melds=(), n_melds: int = 0,
           seat: str = "E", rnd: str = "E", struct=None, dora=None, turn=0,
-          **kw):
+          chanta_dora=None, hand_red_kinds=None, **kw):
     c = counts_of([to_id(x) for x in spec.split()])
     flat = [to_id(x) for m in melds for x in m.split()]
     #: **测试基线钉在老路径（`yaku_grad=False`）。**
@@ -94,7 +95,8 @@ def parts(spec: str, melds=(), n_melds: int = 0,
         kw.setdefault(_k, _v)
     return yaku_parts(c, flat, n_melds, to_id(seat), to_id(rnd),
                       cfg=PotentialConfig(**kw),
-                      melds=struct, dora=dora, turn=turn)
+                      melds=struct, dora=dora, turn=turn,
+                      chanta_dora=chanta_dora, hand_red_kinds=hand_red_kinds)
 
 
 def meld_struct(kind: str, tile: str, n: int) -> dict:
@@ -764,15 +766,18 @@ def main() -> int:
     _old = parts(S_CH)["混全带"]
     _new = parts(S_CH, yaku_grad=True)["混全带"]
     near("老版混全带 = 3.5 × 2/4", _old, 3.5 * 0.5, 1e-9)
-    near("grad 混全带 = 3.5 × 0.5²", _new, 3.5 * 0.5 ** 2, 1e-9)
+    #: **2026-12-15 新算法**：123m +3.0、79p +1.7、79s +1.7 = 6.4，没有 1/9 对子
+    #: ×0.8 → 总分 5.12，prog = 5.12/12，`3.5 × prog²`。
+    near("新算法混全带 = 3.5 × (5.12/12)²", _new, 3.5 * (5.12 / 12) ** 2, 1e-9)
     check("grad：非零不变、值变小（水滴，不是门禁）",
           (_new > 0) and (_new < _old), True)
     #: 纯全带是混全带的上位，按比例跟着缩——不是独立一项。
     S_CH_J = "1m 2m 3m 1p 4p 7p 1s 4s 7s 9m 9p 9s 5s"
     near("老版：纯全带 = 3.5 × 2/4 × (2.5/3.5)",
          parts(S_CH_J)["纯全带"], 2.5 * 0.5, 1e-9)
-    near("grad：纯全带 = 3.5 × 0.5² × (2.5/3.5)",
-         parts(S_CH_J, yaku_grad=True)["纯全带"], 2.5 * 0.5 ** 2, 1e-9)
+    #: 这张 S_CH_J 把 E 换成 5s，s 门多了 4s5s 搭子（0 分、×0.9）：总分 6.4×0.9×0.8=4.608。
+    near("新算法：纯全带走共通项总分（含 45s 搭子 ×0.9）→ 2.5 × (4.608/12)²",
+         parts(S_CH_J, yaku_grad=True)["纯全带"], 2.5 * (4.608 / 12) ** 2, 1e-9)
 
     #: **一处顺子只算一次**（2026-12-12）。`1p2p3p` 修复前同时命中 `12` 和
     #: `13` 两个子搭子，一组顺子被算成 2.0 组——而混全带的进度是
@@ -795,10 +800,11 @@ def main() -> int:
         check(f"{_rk} 刻子 → 死", _chanta_dead(counts_of([to_id(_rk)] * 3)), True)
     for _rk in ("2m", "3p", "7s", "8m"):
         check(f"{_rk} 刻子 → 不死", _chanta_dead(counts_of([to_id(_rk)] * 3)), False)
-    #: 222s 不死，但也不贡献带幺组：groups 只数 123m / 789p / 123s 三组 → 3.5×0.75²。
-    near("2s 刻子不再一票否决（仍不计带幺组）",
+    #: 222s 不死，但按「2/3/7/8 暗刻 ×0.35」扣：123m/789p/123s = 9.0，
+    #: 9.0×0.35 = 3.15，没有幺九对子 ×0.8 → 2.52，prog = 2.52/12。
+    near("2s 刻子不再一票否决（走 ×0.35 惩罚）",
          parts("1m 2m 3m 7p 8p 9p 1s 2s 3s 2s 2s 2s 5m", yaku_grad=True)["混全带"],
-         3.5 * 0.75 ** 2, 1e-9)
+         3.5 * (2.52 / 12) ** 2, 1e-9)
 
     #: **进度门禁被换成水滴。** 老路径那道 `_OLD_CHANTA_PROGRESS_MIN = 0.34`
     #: 把 `prog < 0.34` 的手牌硬切成 0（2026-12-11 之前它是 `PotentialConfig`
@@ -807,21 +813,30 @@ def main() -> int:
     S_CH_LOW = "1m 4m 7m 1p 4p 7p 1s 4s 9s 9s E E P"
     check("老版：prog < 0.34 直接 0", parts(S_CH_LOW)["混全带"], 0.0)
     _low = parts(S_CH_LOW, yaku_grad=True)["混全带"]
-    near("grad：同样的手牌拿到 3.5 × 0.25²", _low, 3.5 * 0.25 ** 2, 1e-9)
+    #: 新算法：9s 对子 +1.4、E 对子 +1.0 = 2.4，有幺九对子不乘 0.8，prog = 2.4/12。
+    near("新算法：同样的手牌拿到 3.5 × (2.4/12)²", _low, 3.5 * (2.4 / 12) ** 2, 1e-9)
 
     #: **副露的带幺组要算进进度**（2026-12-15 修，待办 0f）。此前分子只数
     #: `counts13`（手牌）、分母 `need` 却已按副露缩小：两副带幺碰 + 7 张不带幺
     #: 的手牌进度本应是 (0 + 2)/2 = 1.0，修复前拿到 0 分。
     _YAO_MELDS = [{"kind": "pon", "tiles": [to_id("1m")] * 3},
                   {"kind": "pon", "tiles": [to_id("9s")] * 3}]
-    near("副露两组带幺碰 + 手牌不带幺 → 进度 2/2，满分",
-         parts("4m 5m 6m 4p 5p 6p 5s", melds=["1m 1m 1m", "9s 9s 9s"],
+    #: 新算法：两组带幺碰 = 2.2 + 2.2；手牌 79p 坎张 +1.7；没有幺九对子 ×0.8
+    #: → 6.1 × 0.8 = 4.88，prog = 4.88/12。
+    near("副露两组带幺碰 + 手牌不带幺 → 4.88/12 的 prog²",
+         parts("1p 4p 7p 9p 5s 5s 9s", melds=["1m 1m 1m", "9s 9s 9s"],
                n_melds=2, struct=_YAO_MELDS, yaku_grad=True)["混全带"],
-         3.5, 1e-9)
-    near("同上 + 手牌自有一组带幺（123p）→ 3/2 顶到 1，不溢出",
+         3.5 * (4.88 / 12) ** 2, 1e-9)
+    #: 手牌 123p +3.0、78p 两面 +0.7、5s 对子 0 → 4.4 + 3.0 + 0.7 = 8.1，
+    #: 没有幺九对子 ×0.8 → 6.48，prog = 0.54。
+    near("同上 + 手牌自有一组带幺（123p）+ 78p 两面 → 6.48/12",
          parts("1p 2p 3p 7p 8p 5s 5s", melds=["1m 1m 1m", "9s 9s 9s"],
                n_melds=2, struct=_YAO_MELDS, yaku_grad=True)["混全带"],
-         3.5, 1e-9)
+         3.5 * (6.48 / 12) ** 2, 1e-9)
+    #: 旧用例的手牌 456m + 456p 命中新算法的 345/456/567 顺子否决 → 0。
+    check("手牌存在 456 顺子 → 新算法 0",
+          parts("4m 5m 6m 4p 5p 6p 5s", melds=["1m 1m 1m", "9s 9s 9s"],
+                n_melds=2, struct=_YAO_MELDS, yaku_grad=True)["混全带"], 0.0)
     #: 反向：不带幺的副露组是定型的不合格组，整条混全带已死（待办 0f）。
     _BAD_PON = [{"kind": "pon", "tiles": [to_id("5m")] * 3},
                 {"kind": "pon", "tiles": [to_id("9s")] * 3}]
@@ -839,12 +854,91 @@ def main() -> int:
                 yaku_grad=True)["混全带"], 0.0)
     #: 防误杀：副露顺子里的 2m/3m 若并进平铺计数，会和手牌 22m 对子拼成
     #: 222m 被当成「中张刻子」。按结构化副露逐组判，123m 带幺，路没死。
-    near("吃 123m + 手牌 22m 对子 → 不误判死",
+    #: 吃 123m +3.0、789p +3.0、999s 暗刻 +3.6 = 9.6；没有幺九对子 ×0.8 = 7.68。
+    near("吃 123m + 手牌 22m 对子 → 不误判死（7.68/12）",
          parts("2m 2m 7p 8p 9p 5s 5s 9s 9s 9s", melds=["1m 2m 3m"],
                n_melds=1, yaku_grad=True,
                struct=[{"kind": "chi", "tiles": [to_id("1m"), to_id("2m"),
                                                   to_id("3m")]}])["混全带"],
-         3.5, 1e-9)
+         3.5 * (7.68 / 12) ** 2, 1e-9)
+
+    # ── 混全带新算法（2026-12-15，用户定稿）───────────────────────────────
+    print("\n【混全带新算法：互斥拆组打分 + 倍率，prog = min(1, 总分/12)】")
+    _E = to_id("E")
+    #: 四项 1/9 暗刻 4×3.6=14.4；没有幺九对子 ×0.8 → 11.52。
+    near("四组 1/9 暗刻 → 14.4×0.8=11.52",
+         parts("1m 1m 1m 9p 9p 9p 1s 1s 1s 9s 9s 9s E", yaku_grad=True)["混全带"],
+         3.5 * (11.52 / 12) ** 2, 1e-9)
+    #: EEE 役牌暗刻 3.0、WWW 客风暗刻 2.5、SS 客风对子 0.4、123m 3.0、78p 两面 0.7 = 9.6。
+    near("字牌项：役牌暗刻/客风暗刻/客风对子 + 123m + 78p → 9.6",
+         parts("E E E W W W S S 1m 2m 3m 7p 8p", yaku_grad=True)["混全带"],
+         3.5 * (9.6 / 12) ** 2, 1e-9)
+    #: 1122 → 两个 12 边张 3.4 > 两个对子 1.4；加 123p/789p/123s=9 → 12.4，×0.8=9.92。
+    near("1122m 拆两个 12 边张（3.4）而不是两个对子",
+         parts("1m 1m 2m 2m 1p 2p 3p 7p 8p 9p 1s 2s 3s", yaku_grad=True)["混全带"],
+         3.5 * (9.92 / 12) ** 2, 1e-9)
+    #: 11123 → 11+123（1.4+3.0=4.4）> 111+23（3.6+0.7=4.3）；123p/789p=6、99s=1.4 → 11.8。
+    near("11123m 取 11+123（4.4）而不是 111+23（4.3）",
+         _chanta_new_total(counts_of([to_id(x) for x in
+             "1m 1m 1m 2m 3m 1p 2p 3p 7p 8p 9p 9s 9s".split()]), [], _E, _E),
+         11.8, 1e-9)
+    #: 234 顺子 ×0.35：234m=0 + 789m=3 + 123p=3 + 111s=3.6 → 9.6×0.8×0.35=2.688。
+    near("234 顺子 ×0.35 → 9.6×0.8×0.35=2.688",
+         _chanta_new_total(counts_of([to_id(x) for x in
+             "2m 3m 4m 7m 8m 9m 1p 2p 3p 1s 1s 1s 5p".split()]), [], _E, _E),
+         2.688, 1e-9)
+    near("678 顺子 ×0.35 → 3.5×(2.688/12)²",
+         parts("6m 7m 8m 1m 2m 3m 7p 8p 9p 1s 1s 1s 5p", yaku_grad=True)["混全带"],
+         3.5 * (2.688 / 12) ** 2, 1e-9)
+    for _spec in ("3m 4m 5m 1p 2p 3p 7p 8p 9p 1s 1s 1s 9s",
+                  "4m 5m 6m 1p 2p 3p 7p 8p 9p 1s 1s 1s 9s",
+                  "5m 6m 7m 1p 2p 3p 7p 8p 9p 1s 1s 1s 9s"):
+        check(f"新否决：{_spec[:5]} 顺子 → 死",
+              parts(_spec, yaku_grad=True)["混全带"], 0.0)
+    check("新否决：手牌 4~6 暗刻 → 死",
+          parts("5m 5m 5m 1p 2p 3p 7p 8p 9p 1s 1s 1s 9s", yaku_grad=True)["混全带"], 0.0)
+    #: 宝牌 / 赤牌倍率：模板 T 无信息时 = 12（四组 123/789）+ 5p 单张，无对子 ×0.8 → 9.6。
+    _T = "1m 2m 3m 7m 8m 9m 1p 2p 3p 7s 8s 9s 5p"
+    near("无宝牌基准：12×0.8=9.6", parts(_T, yaku_grad=True)["混全带"],
+         3.5 * (9.6 / 12) ** 2, 1e-9)
+    near("宝牌 9m（幺九 ×1.2，且 789m 顺子含宝牌 ×1.25）→ 14.4 顶满",
+         parts(_T, yaku_grad=True, chanta_dora=to_id("9m"))["混全带"], 3.5, 1e-9)
+    near("宝牌 2m：只触发 123m 顺子 ×1.25 → 12 顶满",
+         parts(_T, yaku_grad=True, chanta_dora=to_id("2m"))["混全带"], 3.5, 1e-9)
+    near("宝牌 5p（4~6 ×0.8）→ 7.68",
+         parts(_T, yaku_grad=True, chanta_dora=to_id("5p"))["混全带"],
+         3.5 * (7.68 / 12) ** 2, 1e-9)
+    near("宝牌 E（字牌 ×1.2）→ 11.52",
+         parts(_T, yaku_grad=True, chanta_dora=to_id("E"))["混全带"],
+         3.5 * (11.52 / 12) ** 2, 1e-9)
+    near("手牌有赤五 ×0.8 → 7.68",
+         parts(_T, yaku_grad=True, hand_red_kinds={to_id("5p")})["混全带"],
+         3.5 * (7.68 / 12) ** 2, 1e-9)
+    #: 45p 搭子含 4~6 → ×0.9：123m/789m/789s=9，无对子 ×0.8 → 9×0.9×0.8=6.48。
+    near("45p 搭子含 4~6 → ×0.9：9×0.9×0.8=6.48",
+         parts("1m 2m 3m 7m 8m 9m 1p 4p 5p 7s 8s 9s 9s", yaku_grad=True)["混全带"],
+         3.5 * (6.48 / 12) ** 2, 1e-9)
+    #: 暗杠 9m 算暗刻 +3.6（不是明刻 2.2）：123p/789p/123s=9，9+3.6=12.6，×0.8=10.08。
+    _ANK9 = [{"kind": "ankan", "tiles": [to_id("9m")] * 4}]
+    near("暗杠 9m = 暗刻 +3.6 → (9+3.6)×0.8=10.08",
+         parts("1p 2p 3p 7p 8p 9p 1s 2s 3s 5s", melds=["9m 9m 9m 9m"], n_melds=1,
+               struct=_ANK9, yaku_grad=True)["混全带"], 3.5 * (10.08 / 12) ** 2, 1e-9)
+    check("暗杠 2m 不是副露 → 不判死",
+          _chanta_new_dead(counts_of([to_id(x) for x in
+              "1p 2p 3p 7p 8p 9p 1s 2s 3s 5s".split()]),
+              [{"kind": "ankan", "tiles": [to_id("2m")] * 4}]), False)
+    near("暗杠 2m 走 2/3/7/8 暗刻 ×0.35：9×0.35×0.8=2.52",
+         parts("1p 2p 3p 7p 8p 9p 1s 2s 3s 5s", melds=["2m 2m 2m 2m"], n_melds=1,
+               struct=[{"kind": "ankan", "tiles": [to_id("2m")] * 4}],
+               yaku_grad=True)["混全带"], 3.5 * (2.52 / 12) ** 2, 1e-9)
+    check("暗杠 5m → 4~6 暗刻否决 → 0",
+          parts("1p 2p 3p 7p 8p 9p 1s 2s 3s 5s", melds=["5m 5m 5m 5m"], n_melds=1,
+                struct=[{"kind": "ankan", "tiles": [to_id("5m")] * 4}],
+                yaku_grad=True)["混全带"], 0.0)
+    #: 1111m 取 111+单张（完整面子优先），不把第 3 张当对子；没有幺九对子 ×0.8。
+    near("1111m 按 111+单张，不额外算对子 → 14.4×0.8=11.52",
+         parts("1m 1m 1m 1m 9m 9m 9m 1p 1p 1p 9p 9p 9p", yaku_grad=True)["混全带"],
+         3.5 * (11.52 / 12) ** 2, 1e-9)
 
     # ── 混老头 ──
     #: 用户 17:5x：「考虑三对起赋分，清老头同」。混老头要 4 组幺九刻子 + 1 个

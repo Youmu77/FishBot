@@ -480,8 +480,11 @@ def main() -> int:
     check("已副露 → 0（再鸣一次不会再降番）", lost_han_of(_honi, menzen=False), 0.0)
     check("默认关：门清只算立直那 1 番（形状折算没给数据支持，见 0.9.49）",
           lost_han_of(_honi), 1.0)
-    check("打开开关 → 混一色按形状折算",
-          lost_han_of(_honi, cfg=_on) > lost_han_of(_plain, cfg=_on) + 1.0, True)
+    #: 2026-12-15 新全带算法：`_plain` 的 345/456 顺子让它混全带 progress 归零，
+    #: 旧阈值（对 `_plain` +1.0）不再成立；直接和开关关着的 1.0 比，验「按形状折」本身。
+    check("打开开关 → 混一色按形状折算（比只算立直多 >1 番）",
+          lost_han_of(_honi, cfg=_on)
+          > lost_han_of(_honi, cfg=_meld.MeldConfig(lost_han_shape=False)) + 1.0, True)
     check("打开开关 → 七对子（限定 2 番）也高于只算立直",
           lost_han_of(_chiitoi, cfg=_on) > 1.5, True)
     check("打开开关 → 上限不是无限大（进度夹在 0~1）",

@@ -53,7 +53,7 @@ from .rule import (DiscardOption, choose_from_options,
                    effective_tiles, kind_n, next_tile, tile_kind)
 from .shape import shanten, standard_shanten, winning_tiles
 from .struct import _cached, structure_score
-from .tiles import counts_of, is_red, name_of
+from .tiles import counts_of, dora_from, is_red, name_of
 
 #: 字牌起点。27..30 是东南西北，31..33 是白发中。
 Z_START = 27
@@ -418,12 +418,19 @@ def _discard_options(state, counts: list[int], seen: list[int],
         #: 就是 `sum(yaku_parts) × scale`，所以这里**不增加调用次数**，数值逐位相同
         #: （`scale` 那一步照抄 `yaku_value` 的实现）。分项给条件 logit 拆项标定用，
         #: 作为旁路字段 `yaku_split` 带出去；`score_option` 只读 `yaku` 总和。
+        #: 混全带 / 纯全带新算法只看**开局第一张表宝**；赤五只看手牌区（打掉这张之后）。
+        _chanta_dora = (dora_from(state.dora_markers[0])
+                        if state.dora_markers else None)
+        _red_after = (hand_reds - {tile}
+                      if tile in hand_reds and n_in_hand <= 1 else hand_reds)
         _yp = yaku_parts(counts, _my_melds,
                          n_melds=len(state.melds[state.me or 0]),
                          seat_wind=seat_wind_id, round_wind=round_wind_id,
                          melds=_my_meld_struct,
                          dora=dora_types(state.dora_markers),
-                         turn=getattr(state, "turn", 0))
+                         turn=getattr(state, "turn", 0),
+                         chanta_dora=_chanta_dora,
+                         hand_red_kinds=_red_after)
         _total = sum(_yp.values())
         _pscale = _potential_current().scale
         yak = _total if _pscale == 1.0 else _total * _pscale

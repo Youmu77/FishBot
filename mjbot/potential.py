@@ -1563,6 +1563,282 @@ def _chanta_dead(counts, melds=None) -> bool:
             return True
     return False
 
+# ── 混全带 / 纯全带新算法（2026-12-15，用户定稿）─────────────────────────
+#: 新算法把「这一手离混全带还有多远」从组数改成**打分**：按互斥拆法把
+#: 手牌拆成顺子 / 刻子 / 对子 / 搭子 / 单张，逐组加正分，再乘上若干倍率，
+#: 最后 `prog = min(1, 总分 / 12)` 接回 `chanta × prog²`。
+#: 系数表是用户 2026-12-15 原话（不是标定值，别自己改）：
+_CHANTA_SEQ_YAO = 3.0          # 123 / 789 顺子（每组）
+_CHANTA_TRIP_YAO_ANKOU = 3.6   # 1 / 9 暗刻（含暗杠）
+_CHANTA_TRIP_YAO_MINKOU = 2.2  # 1 / 9 明刻（碰 / 大明杠 / 加杠）
+_CHANTA_TAATSU_KANPEN = 1.7    # 坎 2/8、边 3/7 的搭子（13 / 79 / 12 / 89）
+_CHANTA_TAATSU_RYANMEN = 0.7   # 23 / 78 两面搭子
+_CHANTA_PAIR_YAO = 1.4         # 1 / 9 对子
+_CHANTA_YAKUHAI_ANKOU = 3.0    # 役牌暗刻
+_CHANTA_YAKUHAI_MINKOU = 2.0   # 役牌明刻
+_CHANTA_YAKUHAI_PAIR = 1.0     # 役派对子
+_CHANTA_KAZE_ANKOU = 2.5       # 客风暗刻
+_CHANTA_KAZE_MINKOU = 1.0      # 客风明刻
+_CHANTA_KAZE_PAIR = 0.4        # 客风对子
+#: 满进度对应的总分（`prog = min(1, 总分 / 12)`）。
+_CHANTA_FULL_SCORE = 12.0
+
+#: 搭子 → 基础分：`(相差 1 或 2 的两张数牌)`。没列的都是 0 分。
+_CHANTA_TAATSU_BASE = {
+    (0, 1): _CHANTA_TAATSU_KANPEN,   # 12 边张（听 3）
+    (0, 2): _CHANTA_TAATSU_KANPEN,   # 13 坎张（听 2）
+    (1, 2): _CHANTA_TAATSU_RYANMEN,  # 23 两面
+    (6, 7): _CHANTA_TAATSU_RYANMEN,  # 78 两面
+    (6, 8): _CHANTA_TAATSU_KANPEN,   # 79 坎张（听 8）
+    (7, 8): _CHANTA_TAATSU_KANPEN,   # 89 边张（听 7）
+}
+
+
+def _chanta_new_dead(counts, melds=None) -> bool:
+    """新算法的否决项：命中任一条，混全带 / 纯全带总分直接 0。
+
+    - **存在不包含幺九牌的副露**：吃 / 碰 / 大明杠 / 加杠（`kind != ankan`）
+      的牌里没有任何 `YAOCHU`。暗杠不算副露，它是暗刻，走手牌刻子那套计分；
+      暗杠 4~6 仍被「4~6 暗刻」否决。
+    - **手牌中存在 345 / 456 / 567 顺子**：同花色连续三张同时存在即判死，
+      不看拆法（哪怕拆成搭子也绕不过去）。
+    - **手牌中存在 4~6 的暗刻**（含暗杠）：`counts[t] >= 3`。
+    """
+    for m in melds or ():
+        if m.get("kind") == "ankan":
+            continue
+        if not any(t in YAOCHU for t in m.get("tiles", ())):
+            return True
+    for suit in range(3):
+        b = suit * 9
+        for lo in (2, 3, 4):              # 345 / 456 / 567
+            if counts[b + lo] and counts[b + lo + 1] and counts[b + lo + 2]:
+                return True
+    for t in range(27):
+        if 3 <= t % 9 <= 5 and counts[t] >= 3:
+            return True
+    for m in melds or ():
+        if m.get("kind") == "ankan" and m.get("tiles"):
+            t0 = m["tiles"][0]
+            if t0 < 27 and 3 <= t0 % 9 <= 5:
+                return True
+    return False
+
+
+def _chanta_prune(states):
+    """去掉被其他状态的多维支配的拆法。
+
+    每个状态是 `(完整面子数, 正分和, 组数, n125, n09, n35, 有幺九对子)`。
+    完整面子数、正分、组数、n125、有对子 越大越好；n09、n35 越小越好。
+    被支配的状态无论再加什么花色都不可能是最优，可以安全丢。
+    **组数必须进支配比较**：45p 这种 0 分搭子如果只看正分，会输给拆成两张
+    单张（都不扣分），×0.9 的搭子惩罚就永远不触发；组数多在平手时优先，
+    这种堵中间的搭子才会被认出来。
+    """
+    uniq = {}
+    for s in states:
+        uniq[(s[0], round(s[1], 9), s[2], s[3], s[4], s[5], s[6])] = s
+    arr = list(uniq.values())
+    out = []
+    for a in arr:
+        dom = False
+        for b in arr:
+            if b is a:
+                continue
+            if (b[0] >= a[0] and b[1] >= a[1] - 1e-12 and b[2] >= a[2]
+                    and b[3] >= a[3] and b[4] <= a[4] and b[5] <= a[5]
+                    and b[6] >= a[6]
+                    and (b[0] > a[0] or b[1] > a[1] + 1e-12 or b[2] > a[2]
+                         or b[3] > a[3] or b[4] < a[4] or b[5] < a[5]
+                         or b[6] > a[6])):
+                dom = True
+                break
+        if not dom:
+            out.append(a)
+    return tuple(out)
+
+
+@lru_cache(maxsize=32768)
+def _chanta_suit_states(cnt, dora_rank):
+    """一门数牌的全部互斥拆法的非支配前沿。
+
+    `cnt` 是 9 个 0~4 的计数元组；`dora_rank` 是宝牌在本门的 0~8 位
+    （不在本门或没有宝牌时 None）。返回 `(完整面子数, 正分和, 组数, n125,
+    n09, n35, 有幺九对子)` 的元组：
+
+    - `组数`：顺子 / 刻子 / 对子 / 搭子的总数（单张不算）；平手时优先认成形
+      的组（45p 这类 0 分搭子因此不会被拆成两张单张躲掉 ×0.9）
+    - `n125`：含开局宝牌的 123 / 789 顺子组数（每组 ×1.25）
+    - `n09`：含 4~6 的搭子组数（每组 ×0.9）
+    - `n35`：234 / 678 顺子组数 + 2/3/7/8 暗刻组数（每组 ×0.35）
+    - `有幺九对子`：这一门拆出的对子里有没有 1/9 对子
+
+    同一组牌能被拆成多种样子时（1122 = 11+22 或 12+12），先保完整面子数
+    多的拆法，再保正分和大的；两者都打平时才轮到倍率（由调用方最终选）。
+    不先保完整面子，234 会被拆成 23 + 4 来躲 ×0.35，惩罚就永远不触发。
+    """
+    if not any(cnt):
+        return ((0, 0.0, 0, 0, 0, 0, False),)
+    i = next(k for k, v in enumerate(cnt) if v)
+    opts = []
+
+    def _mk(changes, dcomp, dbase, dng, d125, d09, d35, dpair):
+        nc = list(cnt)
+        for idx, n in changes:
+            nc[idx] -= n
+        opts.append((tuple(nc), dcomp, dbase, dng, d125, d09, d35, dpair))
+
+    _mk(((i, 1),), 0, 0.0, 0, 0, 0, 0, False)               # 单张
+    if cnt[i] >= 2:                                         # 对子（只认两张）
+        _mk(((i, 2),), 0, _CHANTA_PAIR_YAO if i in (0, 8) else 0.0, 1,
+            0, 0, 0, i in (0, 8))
+    if cnt[i] >= 3 and i not in (3, 4, 5):                  # 刻子（4~6 已否决）
+        _mk(((i, 3),), 1,
+            _CHANTA_TRIP_YAO_ANKOU if i in (0, 8) else 0.0,
+            1, 0, 0, 1 if i in (1, 2, 6, 7) else 0, False)
+    for j in (i + 1, i + 2):                                # 搭子
+        if j < 9 and cnt[j] >= 1:
+            n09 = 1 if (i in (3, 4, 5) or j in (3, 4, 5)) else 0
+            _mk(((i, 1), (j, 1)), 0, _CHANTA_TAATSU_BASE.get((i, j), 0.0), 1,
+                0, n09, 0, False)
+    if i <= 6 and cnt[i + 1] >= 1 and cnt[i + 2] >= 1 and i not in (2, 3, 4):
+        d125 = 1 if (i in (0, 6) and dora_rank is not None
+                     and i <= dora_rank <= i + 2) else 0
+        _mk(((i, 1), (i + 1, 1), (i + 2, 1)), 1,
+            _CHANTA_SEQ_YAO if i in (0, 6) else 0.0,
+            1, d125, 0, 1 if i in (1, 5) else 0, False)
+    res = []
+    for nc, dc, db, dng, d125, d09, d35, dpair in opts:
+        for s in _chanta_suit_states(nc, dora_rank):
+            res.append((s[0] + dc, s[1] + db, s[2] + dng, s[3] + d125,
+                        s[4] + d09, s[5] + d35, s[6] or dpair))
+    return _chanta_prune(res)
+
+
+def _chanta_new_total(counts, melds, seat_wind: int, round_wind: int,
+                      chanta_dora=None, hand_red_kinds=None) -> float:
+    """新算法的**总分**（乘完所有倍率）。0 = 这条路已死或不沾边。
+
+    分四块：副露（吃 / 碰 / 杠）逐组计分；手牌字牌刻子 / 对子；三门数牌
+    各自用 `_chanta_suit_states` 拆；最后选 `(完整面子数, 正分和, 总分)`
+    最大的拆法，返回它的总分。
+
+    `chanta_dora` 是**开局第一张表宝**的牌种（`state.dora_markers[0]` 推出来
+    的那张）；`hand_red_kinds` 是**手牌区**赤五的种类集合（`state.hand_red_kinds`）。
+    两者不传 = 没有宝牌 / 赤牌信息，对应倍率不乘（测试与不关心宝牌的调用方）。
+    """
+    if _chanta_new_dead(counts, melds):
+        return 0.0
+    dora = chanta_dora
+    base = 0.0
+    n125 = n09 = n35 = 0
+    complete = 0
+    ngroups = 0
+    has_pair = False
+
+    def _is_yakuhai(t: int) -> bool:
+        return t in DRAGONS or t == seat_wind or t == round_wind
+
+    # ── 副露（结构化的 melds；暗杠当暗刻） ──
+    for m in melds or ():
+        kind = m.get("kind")
+        tiles = m.get("tiles", ())
+        if not tiles:
+            continue
+        t0 = tiles[0]
+        if kind == "chi":
+            lo = min(tiles)
+            if lo % 9 not in (0, 6) or len(set(tiles)) != 3:
+                return 0.0              # 234 / 345 等不带幺或形状不对
+            base += _CHANTA_SEQ_YAO
+            complete += 1
+            ngroups += 1
+            if dora is not None and dora in tiles:
+                n125 += 1
+        elif kind in ("pon", "daiminkan", "kakan"):
+            if t0 not in YAOCHU:
+                return 0.0
+            complete += 1
+            ngroups += 1
+            if t0 < 27:
+                base += _CHANTA_TRIP_YAO_MINKOU
+            elif _is_yakuhai(t0):
+                base += _CHANTA_YAKUHAI_MINKOU
+            else:
+                base += _CHANTA_KAZE_MINKOU
+        elif kind == "ankan":
+            complete += 1
+            ngroups += 1
+            if t0 < 27:
+                r = t0 % 9
+                if r in (0, 8):
+                    base += _CHANTA_TRIP_YAO_ANKOU
+                elif r in (3, 4, 5):
+                    return 0.0
+                else:                   # 2/3/7/8 暗刻 → ×0.35
+                    n35 += 1
+            elif _is_yakuhai(t0):
+                base += _CHANTA_YAKUHAI_ANKOU
+            else:
+                base += _CHANTA_KAZE_ANKOU
+        else:
+            return 0.0
+
+    # ── 手牌字牌 ──
+    for t in range(27, 34):
+        n = counts[t]
+        if n >= 3:
+            complete += 1
+            ngroups += 1
+            if _is_yakuhai(t):
+                base += _CHANTA_YAKUHAI_ANKOU
+            else:
+                base += _CHANTA_KAZE_ANKOU
+        elif n == 2:
+            has_pair = True
+            ngroups += 1
+            if _is_yakuhai(t):
+                base += _CHANTA_YAKUHAI_PAIR
+            else:
+                base += _CHANTA_KAZE_PAIR
+
+    # ── 三门数牌：各自拆，再合并前沿 ──
+    dora_rank = dora % 9 if (dora is not None and dora < 27) else None
+    states = [(complete, base, ngroups, n125, n09, n35, has_pair)]
+    for suit in range(3):
+        cs = tuple(counts[suit * 9:suit * 9 + 9])
+        if not any(cs):
+            continue
+        ss = _chanta_suit_states(cs, dora_rank)
+        merged = []
+        for a in states:
+            for b in ss:
+                merged.append((a[0] + b[0], a[1] + b[1], a[2] + b[2],
+                               a[3] + b[3], a[4] + b[4], a[5] + b[5],
+                               a[6] or b[6]))
+        states = _chanta_prune(merged)
+
+    # ── 全局倍率（宝牌 / 赤牌 / 无幺九对子） ──
+    ymul = 1.0
+    if dora is not None:
+        if dora in YAOCHU:
+            ymul *= 1.2
+        elif dora < 27 and 3 <= dora % 9 <= 5:
+            ymul *= 0.8
+    if hand_red_kinds:
+        ymul *= 0.8
+
+    best_key = None
+    best_total = 0.0
+    for comp, b, ng, a125, a09, a35, pair in states:
+        total = (b * (1.25 ** a125) * (0.9 ** a09) * (0.35 ** a35)
+                 * ymul * (1.0 if pair else 0.8))
+        key = (comp, round(b, 9), ng, round(total, 12))
+        if best_key is None or key > best_key:
+            best_key = key
+            best_total = total
+    return best_total
+
 
 def _mid_count(tiles) -> int:
     """数牌 2~8 的张数。**混老头 / 清老头 / 国士用。**
@@ -1857,6 +2133,13 @@ def _whole_yaku_blocked(name, counts, meld_tiles, melds) -> bool:
         return False
     if name in ("混全带", "纯全带"):
         for m in (melds or []):
+            if m.get("kind") == "ankan":
+                #: 暗杠不是副露，按暗刻算（2026-12-15 新算法口径）：4~6 暗杠才死，
+                #: 2/3/7/8 暗杠留给 ×0.35 的暗刻惩罚，不在这里判死。
+                _t0 = (m.get("tiles") or (None,))[0]
+                if _t0 is not None and _t0 < _Z and 3 <= _t0 % 9 <= 5:
+                    return True
+                continue
             if not any(t in YAOCHU for t in m.get("tiles", ())):
                 return True       # 已副露的这组不带幺九，永远不合格
         for i in range(_Z):
@@ -2050,7 +2333,8 @@ YAKU_KEYS: tuple[str, ...] = (
 def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                seat_wind: int = 27, round_wind: int = 27,
                cfg: PotentialConfig | None = None,
-               melds=None, dora=None, turn: int = 0) -> dict[str, float]:
+               melds=None, dora=None, turn: int = 0,
+               chanta_dora=None, hand_red_kinds=None) -> dict[str, float]:
     """各役的分项得分。键是中文役名，值是分数。
 
     `yaku_value` 就是它的求和。**探针要读分项时直接读它**——别再复制一份
@@ -2067,7 +2351,13 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     `turn` 是**自己已经摸了几次牌**（`state.turn`），只有混一色 / 清一色要：
     还差 `d` 张要 3.5d 巡，一局 17.5 巡，所以同一个 `d` 在早巡和晚巡价值不同。
 
-    后两个不传就都不判，行为和老版一致。
+    `chanta_dora` 是**开局第一张表宝**的牌种（34 制 id，
+    `dora_from(state.dora_markers[0])`），只有混全带 / 纯全带要（宝牌是幺九/字牌
+    ×1.2、宝牌是 4~6 ×0.8、同时含 1/9 与宝牌的顺子每组 ×1.25）。
+    `hand_red_kinds` 是**手牌区**赤五的种类集合（`state.hand_red_kinds`），只有混全带
+    要（手牌有赤 → ×0.8）。注意它和 `dora` 不是一回事：`dora` 含全部指示牌与赤五，
+    混一色 / 清一色用；新算法只认开局那一张表宝。两个新参数不传 = 没有宝牌 / 赤牌
+    信息，对应倍率不乘（老调用方与测试的行为）。
     """
     c = _jittered(cfg if cfg is not None else current())
     tiles = _all_tiles(counts13, meld_tiles)
@@ -2494,38 +2784,44 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     #: （`_meld_yao_groups`，每个带幺的副露组 1.0）；`_chanta_dead` 同时改看
     #: 副露（不带幺的副露组 → 整条路死）。此前分子只数手牌、分母 `need` 却
     #: 按副露缩小，副露越多混全带越接近 0 分——而 0.10.7 的 20,000 半庄报告里它 84%（779/929）靠副露成役。
-    if c.chanta and need > 0 and not _chanta_dead(counts13, melds):
-        groups = _yao_groups(counts13) + _meld_yao_groups(melds)
-        if groups > 0:
-            prog = min(1.0, groups / need)
-            #: **`yaku_grad` 开着时把进度门禁换成水滴**（2026-12-10 17:5x，
-            #: 用户「扩充其他役种」）。这一项和已经改过的四项是同一个病：
-            #:
-            #:     非零样本 110,346，成役率 0.01% → 最高桶 **1.01%**
-            #:     （`牌谱/yaku_calib.npz`，1,085,888 个决策点）
-            #:
-            #: `chanta = 3.5` 是 19 项里第二高的一档，却只对应 1% 的成役率。
-            #: 老路径那道 `_OLD_CHANTA_PROGRESS_MIN = 0.34` 更是硬切：`prog < 0.34` 的
-            #: 手牌直接 0 分，而那些正是「一两组带幺九、还在半路」的在途牌。
-            #:
-            #: **老路径仍然带 `_OLD_CHANTA_SIDE_MIN`**：`yaku_grad=False` 那条对照
-            #: 的所有 A/B 都是带着那道门禁跑的，去掉它那些结论就不可复现。
-            #: 两条路的判断分开写，不共用一个 `if`——共用会逼出「传旗标」那种写法。
-            if c.yaku_grad:
-                coef = _drop(prog, c.yaku_drop_k)
-            else:
+    if c.chanta and need > 0:
+        #: **2026-12-15 新算法（0.10.10，用户定稿）**：`yaku_grad` 开着时走
+        #: `_chanta_new_total`——互斥拆组打分 + 倍率，`prog = min(1, 总分/12)`，
+        #: 再接 `chanta × _drop(prog)`（默认 `_drop` 是平方）。纯全带走共通项（手牌
+        #: 无字牌时总分 = 混全总分），分值是 `base × junchan_extra / chanta`。
+        #: 否决项看 `_chanta_new_dead`（345/456/567 顺子、4~6 暗刻、不带幺的副露）。
+        #: `yaku_grad=False` 那条老路径逐字不动，留给 A/B 对照。
+        if c.yaku_grad:
+            if not _chanta_new_dead(counts13, melds):
+                _total = _chanta_new_total(
+                    counts13, melds, seat_wind, round_wind,
+                    chanta_dora=chanta_dora, hand_red_kinds=hand_red_kinds)
+                if _total > 0.0:
+                    _prog = min(1.0, _total / _CHANTA_FULL_SCORE)
+                    _base = c.chanta * _drop(_prog, c.yaku_drop_k)
+                    out["混全带"] = _score("混全带", _base, c)
+                    if not any(t >= _Z for t in tiles):
+                        out["纯全带"] = _score(
+                            "纯全带",
+                            _base * (c.junchan_extra / max(1e-9, c.chanta)), c)
+        elif not _chanta_dead(counts13, melds):
+            groups = _yao_groups(counts13) + _meld_yao_groups(melds)
+            if groups > 0:
+                prog = min(1.0, groups / need)
+                #: 老路径：`_yao_groups / need` 的组数口径 + `_OLD_CHANTA_*` 门禁，
+                #: 逐字保持（`yaku_grad=False` 的 A/B 都带着它）。
                 n_side = sum(1 for t in tiles if t in YAOCHU or t >= _Z)
                 coef = (prog if (prog >= _OLD_CHANTA_PROGRESS_MIN
                                  and n_side / len(tiles) >= _OLD_CHANTA_SIDE_MIN)
                         else 0.0)
-            if coef > 0.0:
-                base = c.chanta * coef
-                #: 2026-12-14 口径 B：这两项有曲线，接 `_score` 吃满分公式。
-                out["混全带"] = _score("混全带", base, c)
-                if not any(t >= _Z for t in tiles):
-                    out["纯全带"] = _score(
-                        "纯全带",
-                        base * (c.junchan_extra / max(1e-9, c.chanta)), c)
+                if coef > 0.0:
+                    base = c.chanta * coef
+                    #: 2026-12-14 口径 B：这两项有曲线，接 `_score` 吃满分公式。
+                    out["混全带"] = _score("混全带", base, c)
+                    if not any(t >= _Z for t in tiles):
+                        out["纯全带"] = _score(
+                            "纯全带",
+                            base * (c.junchan_extra / max(1e-9, c.chanta)), c)
 
     # ── 七对子 ──
     #:
