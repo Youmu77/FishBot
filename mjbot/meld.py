@@ -637,6 +637,12 @@ class MeldConfig:
     #: 掉出了「满 1 在 20~45% 都有顶尖选手」的带宽下沿。在统计等价的区间里取
     #: 副露率更高的一档——副露倾向是可选择的风格，不是要逼近某个「人类均值」
     #: （用户 2026-12-11 22:0x 定的口径，见 `开发记录.md`）。
+    #:
+    #: **2026-12-15 体检：默认配置下这个数没有消费者。** `meld_threshold_by_count` 非空时，
+    #: 吃碰和大明杠都取那张表；`should_meld` 里杠（ankan/kakan）还读它当 `take` 的门槛，
+    #: 但 `_kan_option` 只拿 `should_meld(...).score` 和 `_kan_bar` 比，不读 `.take`。
+    #: 所以默认路径上 `meld_threshold` 不决定任何动作；把 by_count 设 None、或直接调
+    #: `should_meld`（测试）时才用得到。详见 `鸣牌模块-体检.md`。
     meld_threshold: float = 2.6
     #: **按「鸣前已有副露组数」分档的 V 门槛**（2026-12-12 加）。
     #:
