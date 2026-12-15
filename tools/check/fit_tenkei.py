@@ -38,7 +38,7 @@ def _init_worker(zero_tenkei: float = 0.0) -> None:
     ——**采到的 V 必须是「不含定型收益」的基线**，否则下面再加一遍就是重复计。
     """
     P.meld.configure(cfg=P.meld.MeldConfig(
-        enabled=True, meld_threshold=THRESHOLD, tenkei_bonus=zero_tenkei,
+        enabled=True, meld_threshold_by_count=(THRESHOLD, THRESHOLD, THRESHOLD, THRESHOLD), tenkei_bonus=zero_tenkei,
         tenkei_decay=1.0))
 
 

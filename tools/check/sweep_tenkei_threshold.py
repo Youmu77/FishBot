@@ -45,7 +45,7 @@ THRESHOLDS = (2.65,)
 
 
 def _init_worker(th: float) -> None:
-    configure(cfg=MeldConfig(enabled=True, meld_threshold=th,
+    configure(cfg=MeldConfig(enabled=True, meld_threshold_by_count=(th, th, th, th),
                              tenkei_by_shanten=TENKEI_TBL))
 
 

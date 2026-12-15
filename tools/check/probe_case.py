@@ -69,7 +69,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from mjbot import act, meld, planner            # noqa: E402
-from mjbot.meld import POINTS_PER_UNIT          # noqa: E402
 from mjbot.state import GameState               # noqa: E402
 from mjbot.tiles import is_red, name_of, to_id          # noqa: E402
 
@@ -266,7 +265,7 @@ def show(st: GameState, tile: int, target: int) -> None:
               f"open_han={ctx.open_han:.2f}，dora={ctx.dora}，"
               f"han_after={ctx.han_after}，target_han={ctx.target_han}")
         print(f"\n权重：speed={cfg.speed_weight:.3f}　points={cfg.points_weight:.3f}　"
-              f"safety={cfg.safety_weight:.3f}（门槛 {cfg.meld_threshold}）")
+              f"safety={cfg.safety_weight:.3f}（门槛 {cfg.meld_threshold_by_count[min(max(0, ctx.n_melds), len(cfg.meld_threshold_by_count) - 1)]}）")
         cost = 0.0 if ctx.route_free else meld.route_cost(
             ctx.n_melds, ctx.turn, cfg,
             dora=ctx.dora, lost_han=ctx.lost_han, open_han=ctx.open_han,
@@ -284,7 +283,7 @@ def show(st: GameState, tile: int, target: int) -> None:
               * cfg.speed_weight
               if ctx.meld_kind in ("pon", "chi") else 0.0)
         sp = v.d_speed * cfg.speed_weight
-        pt = v.d_points / POINTS_PER_UNIT * cfg.points_weight
+        pt = v.d_points / cfg.points_per_unit * cfg.points_weight
         sf = v.d_safety * cfg.safety_weight
         print("\n| 项 | 原值 | 乘权重后 |")
         print("|---|---|---|")
@@ -303,7 +302,7 @@ def show(st: GameState, tile: int, target: int) -> None:
         print(f"\n**V = {sp:+.3f} {pt:+.3f} {sf:+.3f} − {cost:.3f} − {pen:.3f} "
               + (f"− {_chi:.3f} " if _chi else "")
               + f"+ {tk:+.3f} = {d.score:+.3f}**"
-              f"（门槛 {cfg.meld_threshold}）→ `take={d.take}`")
+              f"（门槛 {cfg.meld_threshold_by_count[min(max(0, ctx.n_melds), len(cfg.meld_threshold_by_count) - 1)]}）→ `take={d.take}`")
         if d.reasons:
             print(f"\nreasons：{'；'.join(d.reasons)}")
 
@@ -346,7 +345,7 @@ def scan_points(tile: int) -> None:
         print(f"| {mine:,} | {p.aggr:.2f} | {cfg.speed_weight:.3f} | "
               f"{cfg.points_weight:.3f} | "
               f"{v.d_speed * cfg.speed_weight:+.2f} | "
-              f"{v.d_points / POINTS_PER_UNIT * cfg.points_weight:+.2f} | "
+              f"{v.d_points / cfg.points_per_unit * cfg.points_weight:+.2f} | "
               f"**{d.score:+.3f}** | {d.take} |")
 
 

@@ -63,10 +63,8 @@ def test_defence_is_soft():
     print("\n【防守是软惩罚，不是硬闸】")
     # 门槛显式设 0：这一小节锁的是**等号语义**（V 恰好等于门槛算过），
     # 不是锁默认门槛值——默认已按副露数分档（见 `MeldConfig.meld_threshold_by_count`）。
-    #: `meld_threshold_by_count=None` 是必须的：2026-12-12 默认分档之后，
-    #: 只设 `meld_threshold=0` 会被第 0 格 2.6 盖掉。
-    cfg = MeldConfig(enabled=True, meld_threshold=0.0,
-                     meld_threshold_by_count=None)   # defend_penalty 0.55
+    #: 门槛显式设 0：四格都写 0（旧的标量 `meld_threshold` 2026-12-16 已删）。
+    cfg = MeldConfig(enabled=True, meld_threshold_by_count=(0.0,) * 4)   # defend_penalty 0.55
     #: `route_cost = by_count[0] = 1.83`（门清那一格：`2.0 × 1.35 × 0.678`，
     #: 后两个因子分别是旧的 `route_cost_han_weight` 和旧 `open_han` 项的均值折扣，
     #: 2026-12-11 都并进来了）。`lost_han` 不传就是 0，所以这里拿到的就是
@@ -106,8 +104,7 @@ def test_defence_is_soft():
     heavy = MeldConfig(enabled=True, defend_penalty=10.0)
     check("惩罚调大就压住了",
           should_meld(mid, ctx, heavy, level=1.0).take, False)
-    gate = MeldConfig(enabled=True, meld_threshold=7.0,
-                      meld_threshold_by_count=None)
+    gate = MeldConfig(enabled=True, meld_threshold_by_count=(7.0,) * 4)
     check("门槛抬高就要求更多",
           should_meld(mid, ctx, gate, level=0.0).take, False)
     check("门槛 0 时同一手就鸣",
@@ -127,8 +124,7 @@ def test_triggers():
     # **量级**的事，不是「例外还在不在」的事。混在一起测，以后每次调门槛
     # 这几条都要跟着红一次。
     cfg = MeldConfig(enabled=True,
-                     meld_threshold=0.2,
-                     meld_threshold_by_count=None,
+                     meld_threshold_by_count=(0.2,) * 4,
                      defend_penalty=0.0,
                      ippatsu_break_bonus=3.0,
                      steal_last_bonus=3.0,
@@ -180,8 +176,7 @@ def test_triggers():
 
 def test_value():
     print("\n【V(鸣) 是加权和】")
-    cfg = MeldConfig(enabled=True, meld_threshold=0.0,
-                     meld_threshold_by_count=None)   # 只验加权和，门槛归零
+    cfg = MeldConfig(enabled=True, meld_threshold_by_count=(0.0,) * 4)   # 只验加权和，门槛归零
     ctx = MeldContext(n_melds=0, turn=0)          # route_cost = 1.83
 
     # 默认权重全 1：V = 5 + 0 + (−1) − 1.83 = 2.17
@@ -488,8 +483,8 @@ def test_decouple():
     check("默认 tenkei_weight=1", MeldConfig().tenkei_weight, 1.0)
 
     # 构造「V 只剩 tenkei」：三分量 0、route_free、无防守扣分、门槛负到必过
-    base = MeldConfig(enabled=True, meld_threshold=0.0,
-                      meld_threshold_by_count=None,
+    base = MeldConfig(enabled=True,
+                      meld_threshold_by_count=(0.0,) * 4,
                       tenkei_bonus=1.8, tenkei_decay=1.0, tenkei_winrate=False,
                       defend_penalty=0.0)
     ctx = MeldContext(n_melds=0, turn=0, shanten_before=2, route_free=True)
@@ -528,7 +523,7 @@ def test_speed_gain():
 
     # 待牌质量：听牌时 `eff_after` 是**和牌张的剩余枚数**。
     # 满分 = `TENPAI_QUALITY_MAX`，它**已经含了向听系数**（不再乘 W[0]）。
-    tq = meld.TENPAI_QUALITY_MAX
+    tq = MeldConfig().tenpai_quality_max
     check("两面 8 枚 → 4.0 + 满分",
           round(speed_gain(1, 0, eff_after=8), 6), round(4.0 + tq, 6))
     check("嵌张 4 枚 → 4.0 + 一半",
@@ -547,8 +542,9 @@ def test_speed_gain():
     # 两边基数不同（鸣之前 13 张、鸣之后 10 张），直接减是「手牌少了两张」，
     # 不是「变好变坏」。所以只在向听相同时用它。
     # 每张的价值和向听系数都从 `meld` 取——标定它们不该重写测试。
-    per = [meld.EFF_TO_SPEED * x for x in meld.EFF_WEIGHT_BY_SHANTEN]
-    cap = meld.EFF_DIFF_CAP
+    _c = MeldConfig()
+    per = [_c.eff_to_speed * x for x in _c.eff_weight_by_shanten]
+    cap = _c.eff_diff_cap
     check("两向听 · 进张 +3",
           round(speed_gain(2, 2, eff_before=20, eff_after=23), 6),
           round(3 * per[2], 6))

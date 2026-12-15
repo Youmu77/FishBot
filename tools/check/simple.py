@@ -75,7 +75,7 @@ def _init(overrides: dict | None = None) -> None:
 
 
 def _parse_override(part: str) -> tuple[str, object]:
-    """`meld_threshold=4.1` → `("meld_threshold", 4.1)`。
+    """`meld_threshold_by_count=4.1:4.1:4.1:4.1` → `("meld_threshold_by_count", (4.1, 4.1, 4.1, 4.1))`。
 
     元组字段用冒号分隔（`tenkei_by_shanten=1.0:1.6:1.5:2.2:2.5:2.5`），和
     `quad.py` 的 `_build` 同一套写法；`true` / `false` 转 bool。

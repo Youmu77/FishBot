@@ -31,7 +31,7 @@ MELD_ADD = ("chi", "pon", "daiminkan", "ankan")
 
 def _init(threshold: float) -> None:
     from mjbot import meld
-    meld.configure(cfg=MeldConfig(enabled=True, meld_threshold=threshold))
+    meld.configure(cfg=MeldConfig(enabled=True, meld_threshold_by_count=(threshold, threshold, threshold, threshold)))
 
 
 def work(seed: int) -> tuple[list[int], list[int], int, int, int, int]:

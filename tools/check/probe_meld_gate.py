@@ -104,7 +104,7 @@ def work(seed: int) -> dict:
     from run_env import play_one
     global ST
     ST = _fresh()
-    configure(cfg=MeldConfig(enabled=True, meld_threshold=THRESHOLD))
+    configure(cfg=MeldConfig(enabled=True, meld_threshold_by_count=(THRESHOLD, THRESHOLD, THRESHOLD, THRESHOLD)))
     act._meld_prepare = _prepare
     act._meld_accept = _accept
     try:

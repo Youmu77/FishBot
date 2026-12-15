@@ -92,9 +92,9 @@ CANDIDATES: list[tuple[str, tuple]] = [
                   ScopeConfig(enabled=True, enter_shanten_above=1,
                               danger_cap_defend=0.0, step_out=0.0),
                   _OFF_STYLE)),
-    ("阈值2+断幺", (_meld(meld_threshold=2.0), _OFF_SCOPE,
+    ("阈值2+断幺", (_meld(meld_threshold_by_count=(2.0, 2.0, 2.0, 2.0)), _OFF_SCOPE,
                     StyleConfig(enabled=True, mode="tanyao"))),
-    ("阈值2+混一色", (_meld(meld_threshold=2.0), _OFF_SCOPE,
+    ("阈值2+混一色", (_meld(meld_threshold_by_count=(2.0, 2.0, 2.0, 2.0)), _OFF_SCOPE,
                       StyleConfig(enabled=True, mode="honitsu"))),
     # 立直判据：`enabled` 一档就够。**下面原来还有七项（`现役+立直番` /
     # `现役+立直听` / `现役+立直3` / `现役+立直4` / `现役+立直全拦` /

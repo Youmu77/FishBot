@@ -149,11 +149,11 @@ CONFIGS: list[tuple[str, tuple]] = [
                    ScopeConfig(enabled=False), _OFF_STYLE)),
     # 阈值扫描：`V >= meld_threshold` 才鸣，抬门槛是唯一能**连续**调节鸣牌量的旋钮。
     # 默认 0 等于没有刹车，实测鸣到 4.94 次/场。
-    ("现役+阈值2", (MeldConfig(enabled=True, meld_threshold=2.0),
+    ("现役+阈值2", (MeldConfig(enabled=True, meld_threshold_by_count=(2.0, 2.0, 2.0, 2.0)),
                     ScopeConfig(enabled=False), _OFF_STYLE)),
-    ("现役+阈值4", (MeldConfig(enabled=True, meld_threshold=4.0),
+    ("现役+阈值4", (MeldConfig(enabled=True, meld_threshold_by_count=(4.0, 4.0, 4.0, 4.0)),
                     ScopeConfig(enabled=False), _OFF_STYLE)),
-    ("现役+阈值6", (MeldConfig(enabled=True, meld_threshold=6.0),
+    ("现役+阈值6", (MeldConfig(enabled=True, meld_threshold_by_count=(6.0, 6.0, 6.0, 6.0)),
                     ScopeConfig(enabled=False), _OFF_STYLE)),
     # A 自己的两条规矩，各放松一条，看哪条是过头的。
     ("A 出守", (_A_MELD, ScopeConfig(enabled=True, enter_shanten_above=1,

@@ -40,8 +40,8 @@
 改 1.0 就是回到口径 B 的公式原值、做役倾向 ×2）。线上 `speed_weight` 每半庄随机 **1.10~1.60**（0.10.6 起）。
 
 **副露门槛按 k 分档**（2026-12-12 08:10）：`meld_threshold_by_count` 默认
-`(2.6, 1.3, 1.05, 0.7)`（k=0..3+），`meld_threshold` 只剩杠的门槛。要「门槛归零」
-必须显式 `MeldConfig(meld_threshold_by_count=None)`——`--set` 不解析 None。
+`(2.6, 1.3, 1.05, 0.7)`（k=0..3+）。**2026-12-16 起它是唯一门槛**（旧的标量 `meld_threshold`
+已删）。要「门槛归零」就写四格相同的 tuple：`--set meld_threshold_by_count=0:0:0:0`。
 
 **`all` 是唯一基线**（含 `planner` 和 `value` depth 1）；`all+plan` / `all-noplan` /
 `all+tsumo` 三个别名 0.9.143 已从代码删掉。量 `planner` 的单独贡献用

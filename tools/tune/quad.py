@@ -2,10 +2,10 @@
 """四个配置一桌，**按座位轮转**，每个配置在每个位置各坐一遍。
 
     python tools/tune/quad.py --n 400 --seed 186437 --step 53 \
-        tenkei_bonus=1.8,meld_threshold=3.3 \
-        tenkei_bonus=1.6,meld_threshold=3.3 \
-        tenkei_bonus=1.8,meld_threshold=3.6 \
-        tenkei_bonus=1.6,meld_threshold=3.6
+        tenkei_bonus=1.8,meld_threshold_by_count=3.3:3.3:3.3:3.3 \
+        tenkei_bonus=1.6,meld_threshold_by_count=3.3:3.3:3.3:3.3 \
+        tenkei_bonus=1.8,meld_threshold_by_count=3.6:3.6:3.6:3.6 \
+        tenkei_bonus=1.6,meld_threshold_by_count=3.6:3.6:3.6:3.6
 
 ## 为什么不两两对打
 
@@ -103,7 +103,7 @@ SIDE = ("rank", "score", "wins", "deals", "riichis", "melds", "kans")
 
 
 def _build(spec: str):
-    """`tenkei_bonus=1.8,meld_threshold=3.3` → 现役默认 + 这两处覆盖。
+    """`tenkei_bonus=1.8,meld_threshold_by_count=3.3:3.3:3.3:3.3` → 现役默认 + 这两处覆盖。
 
     **也可以直接给档位名**（2026-12-14 补）：`all` / `meld-only`
     （`duel._TIER_LAYERS`）、`yaku-grad` / `yaku-old`（`duel._YAKU_TIERS`）

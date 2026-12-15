@@ -103,7 +103,7 @@ def _install(spec: str):
                     * c.speed_weight
                     if ctx.meld_kind in ("pon", "chi") else 0.0),
             "chi": c.chi_penalty if ctx.meld_kind == "chi" else 0.0,
-            "bar": c.meld_threshold,
+            "bar": c.meld_threshold_by_count[min(max(0, ctx.n_melds), len(c.meld_threshold_by_count) - 1)],
             "total": d.score,
             "take": bool(d.take),
         })

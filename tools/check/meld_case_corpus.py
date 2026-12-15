@@ -55,10 +55,8 @@ def _install() -> None:
         t = _pend['t']
         st = t.state
         n = int(getattr(ctx, 'n_melds', 0))
-        bar = c.meld_threshold
-        if c.meld_threshold_by_count is not None and ctx.meld_kind in ('chi', 'pon', 'daiminkan'):
-            i = min(max(0, n), len(c.meld_threshold_by_count) - 1)
-            bar = c.meld_threshold_by_count[i]
+        i = min(max(0, n), len(c.meld_threshold_by_count) - 1)
+        bar = c.meld_threshold_by_count[i]
         try:
             hand = [name_of(x) for x in ids_of(list(t.counts))]
         except Exception:

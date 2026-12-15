@@ -107,7 +107,7 @@ def patched_should(v, ctx, cfg=None, level=0.0):
     #: 和 `should_meld` 的 `raw` 同口径（含 `tenkei × speed_weight`）——不加的话
     #: 下面 `d.score - raw` 算出来的「例外加分」会把定型修正混进去。
     raw = (v.d_speed * c.speed_weight
-           + v.d_points / meld.POINTS_PER_UNIT * c.points_weight
+           + v.d_points / c.points_per_unit * c.points_weight
            + v.d_safety * c.safety_weight
            - cost - penalty - chi
            + tenkei * c.speed_weight)
@@ -161,7 +161,7 @@ step = int(sys.argv[3]) if len(sys.argv) > 3 else 7919
 #: 那 0.7 由 `route_cost_han_weight=0.35` 隐式乘上（2.0 × 1.35），系数归零后
 #: 必须显式写 2.7，否则这一行会**静默**把门清成本降回 2.0。
 cfg, _kw = quad._build(
-    "route_cost_by_count=2.7:1.05:0.83:0.59:0.59,meld_threshold=4.0,"
+    "route_cost_by_count=2.7:1.05:0.83:0.59:0.59,meld_threshold_by_count=4.0:4.0:4.0:4.0,"
     "tenkei_by_shanten=1.0:1.6:1.5:2.2:2.5:2.5,points_weight=2.0")
 
 all_rows: list[dict] = []

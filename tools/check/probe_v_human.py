@@ -62,7 +62,7 @@ act.should_meld = _patched
 #: **必须显式开 V。** `MeldConfig.enabled` 默认是 False，那时代码走的是老整数
 #: 门槛（`t.before - after >= need_drop`），一次都不会调 `should_meld`——
 #: 第一版没开，扫了 20 份牌谱一个决策点都没拿到。
-meld.configure(cfg=meld.MeldConfig(enabled=True, meld_threshold=0.20))
+meld.configure(cfg=meld.MeldConfig(enabled=True, meld_threshold_by_count=(0.20, 0.20, 0.20, 0.20)))
 
 
 def scan_seat(events, p: int) -> tuple[list[tuple[int, float, bool]], Counter]:

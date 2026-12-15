@@ -335,8 +335,7 @@ def main() -> int:
         #: 对对和）的 V 落在 3.6 以下，不压门槛就根本走不到打牌那一步。
         _prev_cfg = _meld.current()
         _meld.configure(cfg=_meld.MeldConfig(enabled=True, meld_when_tenpai=tenpai_ok,
-                                            meld_threshold=0.0,
-                                            meld_threshold_by_count=None,
+                                            meld_threshold_by_count=(0.0,) * 4,
                                             **cfg_kw))
 
         def spy(v, ctx, cfg=None, level=0.0):

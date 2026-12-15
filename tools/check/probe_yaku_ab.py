@@ -40,11 +40,11 @@ def _init(mode: str) -> None:
             heiping=0.0, honroutou=0.0, sanshoku_doukou=0.0,
             ankan_triplet=0.0, suuankou=0.0, kokushi=0.0, daisangen=0.0))
         meld.configure(cfg=MeldConfig(enabled=True,
-                                      meld_threshold=THRESHOLD,
+                                      meld_threshold_by_count=(THRESHOLD, THRESHOLD, THRESHOLD, THRESHOLD),
                                       potential_pts_per_point=147.0))
     else:
         meld.configure(cfg=MeldConfig(enabled=True,
-                                      meld_threshold=THRESHOLD))
+                                      meld_threshold_by_count=(THRESHOLD, THRESHOLD, THRESHOLD, THRESHOLD)))
 
 
 def work(seed: int) -> tuple[list[int], int, int, int, int]:

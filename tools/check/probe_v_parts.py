@@ -61,7 +61,7 @@ def _patched(v, ctx, cfg=None, level=0.0):
                            has_yaku=ctx.has_yaku_after)
     sa = _after[-1] if _after else ctx.shanten_before
     _parts.append((
-        d.score, v.d_speed, v.d_points / meld.POINTS_PER_UNIT, v.d_safety,
+        d.score, v.d_speed, v.d_points / c.points_per_unit, v.d_safety,
         cost, c.defend_penalty * max(0.0, min(1.0, level)),
         ctx.n_melds, ctx.shanten_before, ctx.turn, ctx.dora, ctx.tiles_left,
         ctx.meld_kind == "chi", sa,
@@ -72,7 +72,7 @@ def _patched(v, ctx, cfg=None, level=0.0):
 meld.should_meld = _patched
 act.should_meld = _patched
 act._post_meld_choice = _patched_choice
-meld.configure(cfg=meld.MeldConfig(enabled=True, meld_threshold=0.20))
+meld.configure(cfg=meld.MeldConfig(enabled=True, meld_threshold_by_count=(0.20, 0.20, 0.20, 0.20)))
 
 
 def scan_seat(events, p: int):

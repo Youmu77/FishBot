@@ -46,12 +46,12 @@ HUMAN_PER_GAME = 0.56
 #: 找不到最优——所以第二轮把 0 ~ 0.35 切细，样本也加了一倍。
 CONFIGS: list[tuple[str, MeldConfig | None]] = [
     ("老门槛", None),
-    ("V 0.90", MeldConfig(enabled=True, meld_threshold=0.90)),
-    ("V 1.35", MeldConfig(enabled=True, meld_threshold=1.35)),
-    ("V 1.80", MeldConfig(enabled=True, meld_threshold=1.80)),
-    ("V 2.40", MeldConfig(enabled=True, meld_threshold=2.40)),
-    ("V 3.00", MeldConfig(enabled=True, meld_threshold=3.00)),
-    ("V 3.60", MeldConfig(enabled=True, meld_threshold=3.60)),
+    ("V 0.90", MeldConfig(enabled=True, meld_threshold_by_count=(0.90, 0.90, 0.90, 0.90))),
+    ("V 1.35", MeldConfig(enabled=True, meld_threshold_by_count=(1.35, 1.35, 1.35, 1.35))),
+    ("V 1.80", MeldConfig(enabled=True, meld_threshold_by_count=(1.80, 1.80, 1.80, 1.80))),
+    ("V 2.40", MeldConfig(enabled=True, meld_threshold_by_count=(2.40, 2.40, 2.40, 2.40))),
+    ("V 3.00", MeldConfig(enabled=True, meld_threshold_by_count=(3.00, 3.00, 3.00, 3.00))),
+    ("V 3.60", MeldConfig(enabled=True, meld_threshold_by_count=(3.60, 3.60, 3.60, 3.60))),
 ]
 
 

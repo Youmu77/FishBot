@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "tools" / "game"))
 import mjbot.act as act                                # noqa: E402
 from mjbot.meld import MeldConfig, configure           # noqa: E402
 
-configure(cfg=MeldConfig(enabled=True, meld_threshold=0.20))
+configure(cfg=MeldConfig(enabled=True, meld_threshold_by_count=(0.20, 0.20, 0.20, 0.20)))
 
 #: 桶 = 鸣之前已有几组副露
 tenpai_block: Counter = Counter()

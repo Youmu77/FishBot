@@ -1,4 +1,4 @@
-"""标定 `meld.EFF_TO_SPEED` 和 `EFF_WEIGHT_BY_SHANTEN`。
+"""标定 `meld.MeldConfig().eff_to_speed` 和 `EFF_WEIGHT_BY_SHANTEN`。
 
     python tools/check/fit_eff_speed.py
 
@@ -107,7 +107,7 @@ def main() -> None:
 
     #: 取中间四段（4~12 巡）——决策最密。表值夹死的那几格跳过，不然会被算成 0。
     turns_use = (5, 7, 9, 11)
-    w = meld.EFF_WEIGHT_BY_SHANTEN
+    w = meld.MeldConfig().eff_weight_by_shanten
     marg = {}
     for s in range(len(w)):
         vals = [slope(s, t) for t in turns_use
@@ -116,11 +116,11 @@ def main() -> None:
 
     print("## 建议值\n")
     print(f"模型现在用 `EFF_WEIGHT_BY_SHANTEN = {w}`、"
-          f"`EFF_TO_SPEED = {meld.EFF_TO_SPEED}`。\n")
+          f"`EFF_TO_SPEED = {meld.MeldConfig().eff_to_speed}`。\n")
     print("| 向听 | 拟合斜率 | 现在 `EFF_TO_SPEED×W` | 差 |")
     print("|---|---|---|---|")
     for s in range(len(w)):
-        cur = meld.EFF_TO_SPEED * w[s]
+        cur = meld.MeldConfig().eff_to_speed * w[s]
         r = f"×{marg[s] / cur:.2f}" if cur else "—"
         print(f"| {s} | {marg[s]:.4f} | {cur:.4f} | {r} |")
 
@@ -131,7 +131,7 @@ def main() -> None:
     fitted = num / den
     print("\n**只动 `EFF_TO_SPEED`、保留 W 形状**的最小二乘解：\n")
     print(f"    EFF_TO_SPEED = Σ(斜率×W) / Σ(W²) = {num:.4f} / {den:.4f} = "
-          f"**{fitted:.4f}**（现值 {meld.EFF_TO_SPEED}）\n")
+          f"**{fitted:.4f}**（现值 {meld.MeldConfig().eff_to_speed}）\n")
 
     ideal = ([marg[s] / marg[1] if marg.get(1) else 0.0 for s in range(len(w))])
     print("若 W 可以自由选，理想形状（归一化到 1 向听）是：\n")
@@ -140,14 +140,14 @@ def main() -> None:
           "（杠本来就有「多摸一张」的补偿），换掉会连带改杠率。\n")
 
     print("## 读数\n")
-    print(f"- 现在「多 1 张有效牌」在听牌档值 {meld.EFF_TO_SPEED * w[0]:.3f}、"
-          f"四向听值 {meld.EFF_TO_SPEED * w[-1]:.3f}；和率表给的是 "
+    print(f"- 现在「多 1 张有效牌」在听牌档值 {meld.MeldConfig().eff_to_speed * w[0]:.3f}、"
+          f"四向听值 {meld.MeldConfig().eff_to_speed * w[-1]:.3f}；和率表给的是 "
           f"{marg[0]:.3f} / {marg[len(w) - 1]:.3f}。")
-    print(f"- 按 `EFF_DIFF_CAP = {meld.EFF_DIFF_CAP}` 封顶算，新值下极端局面最多 "
-          f"±{fitted * w[0] * meld.EFF_DIFF_CAP:.1f} 分 `d_speed`"
-          f"（听牌档；现在 ±{meld.EFF_TO_SPEED * w[0] * meld.EFF_DIFF_CAP:.1f}），"
-          f"向听推进最高 {max(meld.SPEED_BY_SHANTEN):.1f}——"
-          f"{'仍在同量级以内' if fitted * w[0] * meld.EFF_DIFF_CAP <= max(meld.SPEED_BY_SHANTEN) else '会盖过向听推进，得同时收 CAP'}。")
+    print(f"- 按 `EFF_DIFF_CAP = {meld.MeldConfig().eff_diff_cap}` 封顶算，新值下极端局面最多 "
+          f"±{fitted * w[0] * meld.MeldConfig().eff_diff_cap:.1f} 分 `d_speed`"
+          f"（听牌档；现在 ±{meld.MeldConfig().eff_to_speed * w[0] * meld.MeldConfig().eff_diff_cap:.1f}），"
+          f"向听推进最高 {max(meld.MeldConfig().speed_by_shanten):.1f}——"
+          f"{'仍在同量级以内' if fitted * w[0] * meld.MeldConfig().eff_diff_cap <= max(meld.MeldConfig().speed_by_shanten) else '会盖过向听推进，得同时收 CAP'}。")
     print("- 这个参数**默认不生效**：`winrate.meld_speed` 开着时鸣牌走和率差分，"
           "`EFF_TO_SPEED` 只在 `MJ_WINRATE=0` 或 `MJ_WINRATE_SPEED=0` 的回退路径上"
           "起作用；另有一条是**杠**（`act.py` 不传 `turn`，永远走旧口径）。")

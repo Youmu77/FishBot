@@ -69,8 +69,8 @@ def _install() -> None:
                                or ctx.shanten_before > 0),
             ) * c.tenkei_weight * c.situation_gain
         raw = (v.d_speed * c.speed_weight * c.situation_gain
-               + v.d_points / meld_mod.POINTS_PER_UNIT * c.points_weight
-               + v.d_value / meld_mod.POINTS_PER_UNIT * c.value_weight
+               + v.d_points / c.points_per_unit * c.points_weight
+               + v.d_value / c.points_per_unit * c.value_weight
                + v.d_safety * c.safety_weight
                - cost - penalty + tenkei)
         chi_pen = 0.0

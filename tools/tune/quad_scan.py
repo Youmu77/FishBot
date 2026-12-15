@@ -2,8 +2,8 @@
 """大范围扫参：N 个配置（4 的倍数）随机分组上桌，每桌 4 场轮转。
 
     python tools/tune/quad_scan.py --n 1200 --spread \
-        "meld_threshold=2.9" "meld_threshold=3.1" "meld_threshold=3.3" \
-        "meld_threshold=3.5" "chanta=3.0" "chanta=3.5" "chanta=4.0" \
+        "meld_threshold_by_count=2.9:2.9:2.9:2.9" "meld_threshold_by_count=3.1:3.1:3.1:3.1" "meld_threshold_by_count=3.3:3.3:3.3:3.3" \
+        "meld_threshold_by_count=3.5:3.5:3.5:3.5" "chanta=3.0" "chanta=3.5" "chanta=4.0" \
         "honitsu=5.0" "honitsu=6.0" "honitsu=7.0" "toitoi=5.0" "toitoi=7.0"
 
 ## 它夹在 2v2 和 group 4 之间

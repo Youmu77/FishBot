@@ -459,7 +459,7 @@ def _goal_push(plan) -> float:
     return _GOAL_PUSH_SECOND
 
 #: 鸣牌时「能升几个身位」每升一位给打点那一维加多少成。
-_GOAL_UP_BONUS = 0.15
+#: → 已迁进 MeldConfig.goal_up_bonus（2026-12-16）。
 
 #: 见逃时「再等一手」能白拿几番。立直 +1 番，这是最后一局里最便宜的一次加番。
 _WAIT_HAN_UP = 1
@@ -897,9 +897,9 @@ def _kan_try(state, kind: str, tile: int,
         #: 「杠掉的那几张里含着待牌」——本来听两面 8 枚，杠掉四张之后可能只剩
         #: 单吊 3 枚。只在**本来就听牌**时成立：向听 > 0 时 `eff` 比的是进张
         #: 种类，那是吃碰的口径，杠上量不出东西（见 `kan_speed_gain`）。
-        diff = max(-meld.EFF_DIFF_CAP,
-                   min(meld.EFF_DIFF_CAP, eff_after - eff_before))
-        speed += diff * meld.EFF_TO_SPEED * meld.EFF_WEIGHT_BY_SHANTEN[0]
+        diff = max(-cfg.eff_diff_cap,
+                   min(cfg.eff_diff_cap, eff_after - eff_before))
+        speed += diff * cfg.eff_to_speed * cfg.eff_weight_by_shanten[0]
     if any(cfg.kan_break_by_kind) and s_after >= 1:
         #: **杠后的牌形损失，按牌种。** 见 `MeldConfig.kan_break_by_kind`：
         #: 岭上项在远向听只剩 0.03，做不出「中张 1.7% vs 幺九 11%」这种 6.5 倍
@@ -912,7 +912,7 @@ def _kan_try(state, kind: str, tile: int,
     #: 场况危险度，两种杠都要，口径和吃碰那条路同一份（`meld.stress_of`）。
     #: **放在 `pts` 之前**：`kan_enabled` 关着时 `ctx.stress` 也要拿到真值——
     #: 它一直是默认 0，这就是「威胁度决定容许向听」在杠上没有输入的原因。
-    _stress = meld.stress_of(opps)
+    _stress = meld.stress_of(opps, cfg)
     pts = 0.0
     if cfg.potential_pts_per_point:
         nb = max(1, need_before)
@@ -980,7 +980,7 @@ def _kan_try(state, kind: str, tile: int,
     #: 里有多少安牌容量」。副露路径比的是「鸣完、打完」的 13 张，差别只在「要不要
     #: 拿未知的那张去抵」——杠这一边没有 `discard` 可枚举（见 docstring 开头），
     #: 拿未知牌去估只会更虚。
-    d_safety = meld.safety_gain(counts, after, opps)
+    d_safety = meld.safety_gain(counts, after, opps, cfg)
     value = MeldValue(d_speed=speed, d_points=pts, d_safety=d_safety)
     ctx = MeldContext(
         meld_kind=kind,
@@ -1900,7 +1900,7 @@ def _meld_ctx(t: "_MeldTry", kind: str, after: int, has_yaku: bool = True,
         #: `route_cost` 各拿它做一笔修正，见 `tenkei_stress` / `route_cost_stress`。
         #: `_MeldTry.opps` 来自 `feat.opp_view`，`riichi` / `n_melds` /
         #: `n_discards` / `dora_in_melds` 四个字段齐全，`_threat_weights` 直接用。
-        stress=meld.stress_of(t.opps),
+        stress=meld.stress_of(t.opps, getattr(t, "cfg", None)),
     )
 
 
@@ -2085,7 +2085,7 @@ def _meld_value(t: "_MeldTry", kind: str, win_tile: int, after_counts,
     #: 用一组权重比较量纲。
     speed = meld.speed_gain(t.before, after,
                             eff_before=t.eff_before, eff_after=eff,
-                            turn=t.state.turn)
+                            turn=t.state.turn, cfg=t.cfg)
 
     #: **`dora_speed_boost` 2026-12-11 删掉了**（字段和这段逻辑一起）。0.9.106 两个
     #: 口径都判 0 更好，留一个永远为 0 的字段只会让下次 A/B 的人以为它还生效。
@@ -2115,7 +2115,7 @@ def _meld_value(t: "_MeldTry", kind: str, win_tile: int, after_counts,
                   + yaku_pts),
         #: 安全容量的变化，见 `meld.safety_gain`。**没人立直 / 没人三副露时是 0**
         #: ——那时候谈退路没意义。所以守的时候它才负得明显，攻的时候压根没有。
-        d_safety=meld.safety_gain(t.counts, after_hand, t.opps),
+        d_safety=meld.safety_gain(t.counts, after_hand, t.opps, t.cfg),
         d_value=d_value,
     )
     return v, has_yaku
@@ -2210,7 +2210,7 @@ def _meld_accept(t: "_MeldTry", kind: str, win_tile: int, after_counts,
                 _far = _g
         if _far is not None and _far.place < _near.place:
             _up = _near.place - _far.place
-            v = replace(v, d_points=v.d_points * (1.0 + _GOAL_UP_BONUS * _up))
+            v = replace(v, d_points=v.d_points * (1.0 + t.cfg.goal_up_bonus * _up))
     ok = should_meld(v, _meld_ctx(t, kind, after, has_yaku,
                                   counts_after=after_counts,
                                   han_after=han_after,

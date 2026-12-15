@@ -25,7 +25,7 @@ from mjbot.scope import (OPEN_SCOPE, KeepCapBreak, KeepRule, Scope,
 
 #: 场况危险度——档位推进的输入。测试里用它算期望值，而不是写死数字：
 #: 危险度本身由 `THREAT_P[副露数][巡目段]` 决定，写死会随表变。
-from mjbot.meld import _threat_of, stress_of
+from mjbot.meld import MeldConfig, _threat_of, stress_of
 
 ok = 0
 fail = 0
@@ -481,7 +481,7 @@ def test_level_continuous():
     #: 连续量能区分「单家三副露」和「单家立直」的轻重，布尔证据分不出来——
     #: 那套里两条都是 1.0，推一样多。
     check("单家三副露 0.577 轻于单家立直 0.85",
-          _threat_of(FakeOpp(n_melds=3)) < _threat_of(FakeOpp(riichi=True)), True)
+          _threat_of(FakeOpp(n_melds=3), MeldConfig()) < _threat_of(FakeOpp(riichi=True), MeldConfig()), True)
 
     # ── 往回拉：目标变低，一手最多退 step_out ──
     entered = ScopeState(level=1.0, entered_at=5, reason="场况危险度 0.85（他家立直）")

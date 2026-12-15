@@ -2,8 +2,8 @@
 """副露参数的交叉扫参：每个组合和「现役默认」2v2 对打。
 
     python tools/tune/sweep_meld_duel.py --n 200 \
-        --grid "meld_threshold=2.2,2.65,3.1" \
-        --grid "chi_penalty=0.5,0.9"
+        --grid "chi_penalty=0.5,0.9" \
+        --grid "speed_weight=1.0,1.2"
 
 ## 为什么用自对抗，不用打 SimpleAgent
 

@@ -41,7 +41,7 @@ THRESHOLD = 1.35
 
 
 def _init_worker(th: float) -> None:
-    configure(cfg=MeldConfig(enabled=True, meld_threshold=th))
+    configure(cfg=MeldConfig(enabled=True, meld_threshold_by_count=(th, th, th, th)))
 
 
 def work(seed: int) -> dict:

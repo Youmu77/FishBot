@@ -481,175 +481,11 @@ class MeldConfig:
     #: 而人类在有威胁时仍然鸣 6.8%（没威胁时 16.9%，比 2.5 倍）。回归系数
     #: β(threat) = −0.576，换算成 V 约 0.53——比原来小五倍半。
     defend_penalty: float = 0.55
-    #: 鸣牌门槛。`V(鸣)` 要**大于等于**它才鸣。0 = 正收益就鸣。
+    #: **按「鸣前已有副露组数」分档的 V 门槛**（2026-12-12 加；2026-12-16 起是唯一的门槛）。
     #:
-    #: **绝对量级靠它校准**：`route_cost` 的各项只有相对值（回归里尺度 s 未知），
-    #: 这个数是唯一能把整体鸣牌分布拉到人类水平的旋钮。
-    #:
-    #: **2026-12-08 定 2.65。** 这是**第三轮**标定，每轮都是因为别处改了、尺子变了：
-    #:
-    #: 1. 第一轮 0.20（旧档位 + 无定型收益）
-    #: 2. 第二轮 1.35（档位按和牌率表重排 + 定型收益 1.8）。**这一版是错的**：
-    #:    档位表当时是从 9,132 个局面拟合的，取样有偏差，2→1 只有 0.55，
-    #:    结果副露分布崩掉（2 组 11.63% → 2.5%），而且 0.10~1.35 全落在同一段、
-    #:    门槛完全不起作用。
-    #: 3. 第三轮 2.65（档位换成 109,823 局面的重排值 4.00/1.90/0.81/0.44
-    #:    + 定型收益按向听加权 D 表）。
-    #:
-    #: 第三轮的扫描（`sweep_tenkei_threshold.py`，每组 144 场，同种子）：
-    #:
-    #:     门槛     门清率   1 组    2 组    3 组+   平均
-    #:     人类     63.87%  21.18%  11.86%  3.08%  0.54
-    #:     2.20    48.3%   33.9%   13.4%   4.4%   0.74
-    #:     2.50    57.2%   28.1%   11.8%   2.8%   0.60
-    #:     2.65    61.0%   25.6%   10.6%   2.8%   0.55   ← 取这个
-    #:     2.80    63.0%   25.3%    9.4%   2.2%   0.51
-    #:
-    #: 取 2.65 而不是 2.80：2.80 的门清率更贴近人类（63.0% vs 63.87%），但
-    #: 2 组掉到 9.4%、平均组数掉到 0.51（人类 0.54），两头一起偏少。2.65 的
-    #: 平均组数正好落在 0.55。
-    #:
-    #: **这一轮最大的改善是 3 组+ 从 0.0% 变成了 2.8%**（人类 3.08%）——那不是因为
-    #: 门槛，是因为 `_try_meld` 开头 `if state.need <= 1: return None` 那道闸
-    #: 改成了只拦非法值（`0 <= need <= 4` 全放行）。
-    #:
-    #: 0.0 → 0.5 之间当年的断口已经没了——档位置排之后 V 的分布是连续的。
-    #:
-    #: ## 2026-12-09 06:50：2.65 → **3.6**，因为副露总量严重偏高
-    #:
-    #: 自对抗（4 bot 2v2）量出来满 1 副露 **58.4%**、满 2 **22.9%**，人类约
-    #: 35~40% / 15%。查下来不是 `route_cost` 的形状问题，是 `tenkei_bonus` 那笔
-    #: 定型收益：三向听 + turn=2 时单项 `1.8 × 2.2 × 0.7225 = 2.86` 就已经超过
-    #: 2.65，**门槛根本拦不住远向听那一档**。
-    #:
-    #: 四配置轮转扫（`tools/tune/quad.py`，600 半庄，种子 `186437+53k`，
-    #: `tenkei_bonus` ∈ {1.6, 1.8} × 门槛 ∈ {3.3, 3.6}）：
-    #:
-    #:     配置      顺位    奖励     满1     满2
-    #:     1.8/3.6  2.428  +3.77   40.4%   12.7%   ← 取这个
-    #:     1.6/3.3  2.440  +3.23   42.3%   12.3%
-    #:     1.6/3.6  2.540  −2.03   38.3%   10.6%
-    #:     1.8/3.3  2.592  −4.97   46.2%   15.0%
-    #:
-    #: `tenkei_bonus` 不动（1.8），只抬门槛——**只改一个数**，画像进区间，顺位和
-    #: 奖励还都是四个里最好的。四家顺位和 `2.428+2.440+2.540+2.592 = 10.000`，
-    #: 内部自洽（一桌顺位和恒为 10）。
-    #:
-    #: 上面那张 2.20~2.80 的表是在**连续种子**（`9700+i`）上标的，而且量的是
-    #: 「像不像人类」、没管总量，见 `开发记录.md` 0.9.67 第六节。
-    #:
-    #: ## 2026-12-10 05:07：3.6 → **4.4**，和 `tenkei_by_shanten[1]` 成对调
-    #:
-    #: 门槛和 `tenkei_by_shanten[1]` 都是**偏置项**——对同一决策点里的所有候选
-    #: 加同一个数，只移动「哪一批整体过线」，不改变候选之间的排序。两者又作用
-    #: 在同一批决策上（`n_melds=0` 的第一鸣里约 36% 落在一向听），所以**必须
-    #: 成对标定**，单跑一个会得出相反的结论。
-    #:
-    #: 2x2（`tools/tune/quad.py --n 4800 --group 4`，种子 `2079346181+9013k`，
-    #: `[1]` ∈ {0.6, 1.6} × 门槛 ∈ {4.0, 4.4}）：
-    #:
-    #:     [1]/门槛    顺位     奖励     满1     满2    鸣牌
-    #:     0.6 / 4.0  2.509   −0.512  36.4%  11.0%  0.490   ← 旧基线
-    #:     0.6 / 4.4  2.482   +1.029  29.7%   7.9%  0.386
-    #:     1.6 / 4.0  2.537   −1.961  38.0%  11.7%  0.515   ← 单独抬高是**亏的**
-    #:     1.6 / 4.4  2.472   +1.444  31.6%   8.8%  0.416   ← 取这个
-    #:
-    #: **交互显著**：`1.6/4.4 − 1.6/4.0` 顺位 t +2.74、奖励 t −2.76；
-    #: `1.6/4.0 − 0.6/4.0` 顺位 t −2.28、奖励 t +2.38。`[1]=1.6` 在门槛 4.0 下
-    #: 有显著害处，抬到 4.4 才翻正——「两个旋钮不能各调各的」现在是实测结论。
-    #:
-    #: 取 4.4 那一格：顺位 2.4721（t −2.10，显著低于 2.5）、奖励 +1.444
-    #: （t +2.07，显著为正），是所有跑过的配置里唯一两个指标都显著的。
-    #:
-    #: **代价写在明处**：满 2 从 11.0% 掉到 8.8%，转化率 1→2 从 30.2% 掉到
-    #: 27.8%（人类 41.3%）。这不是没调好，是**偏置项的固有性质**——门槛均匀
-    #: 压缩，「一组之后本来到得了二组」的局会一起被压掉。要同时拿「满 1 ~32%」
-    #: 和「满 2 ~14%」，得有一个**只作用于后段**的旋钮；现在唯一候选是
-    #: `route_cost_by_count[1:]`，而它的跨度只有 0.5 千点、相对门槛 4.4 基本
-    #: 没有调节余地（4 档形状全不分，|t| < 1.3）。
-    #:
-    #: ## 2026-12-10 05:40：4.4 → **4.0**，因为 `dora_speed_boost` 删了
-    #:
-    #: 上面取 4.4 是在 `dora_speed_boost = 0.2` 的前提下标的。那个参数把宝牌手牌
-    #: 的 `d_speed` 乘上 `1 + 0.2n`，等于**给有宝牌的候选单独降了一档门槛**；它删掉
-    #: 之后整体入口收紧，4.4 就偏高了。
-    #:
-    #: 删 boost 的 2x2（4,800 半庄、1,200 种子 × 4 场、种子 `2079346181+9013k`，
-    #: `boost` ∈ {0, 0.2} × 门槛 ∈ {4.0, 4.4}）：
-    #:
-    #:     boost/门槛   顺位     奖励     鸣牌    满1     满2
-    #:     0   / 4.4   2.4519  +2.781  0.265  21.2%   4.8%
-    #:     0.2 / 4.4   2.5292  −1.503  0.409  31.2%   8.6%
-    #:     0   / 4.0   2.4698  +1.662  0.366  28.4%   7.3%
-    #:     0.2 / 4.0   2.5492  −2.941  0.512  37.8%  11.6%
-    #:
-    #: **boost 删掉是显著改善，两档门槛下结论一致**：门槛 4.4 时 `boost=0` 比 `0.2`
-    #: 顺位 t −3.19、奖励 t +3.34；门槛 4.0 时顺位 t −3.19、奖励 t +3.53。
-    #:
-    #: **在 `boost=0` 下，门槛 4.0 和 4.4 统计上等价**（`4.0 − 4.4`：顺位 t −0.86、
-    #: 奖励 t +1.01），所以按画像选：4.4 的满 1 只有 21.2%（低于人类 36.1% 太多，
-    #: 也不在 28~36 区间内），4.0 的 28.4% 在下沿。取 4.0。
-    #:
-    #: **注意跨实验不可比。** 上表「顺位」列只能在同一批实验内部比：`quad.py` 的
-    #: `--group 4` 是循环移位，不同轮的「配置索引 k」坐在不同座位上，同一副牌山
-    #: 不同起手必然不同。看绝对值会得出「同一配置两轮差 0.06」这种假结论。
-    #:
-    #: ## 2026-12-10 05:50：4.0 → **4.09**，定档
-    #:
-    #: 往下探了一轮（1,200 半庄、50 种子 × 24 场、种子 `2079346181+9013k`）：
-    #:
-    #:     门槛   顺位     t      奖励     t      鸣牌    满1
-    #:     3.5   2.491   −0.3   +0.02   +0.0   0.507   38.1%
-    #:     3.7   2.505   +0.2   −0.19   −0.1   0.449   34.4%
-    #:     3.9   2.541   +1.3   −1.85   −1.1   0.379   29.9%
-    #:     4.1   2.463   −1.1   +2.02   +1.2   0.323   26.1%
-    #:
-    #: **两两最大 |t| 1.82，一格都不显著。** 和上一轮合起来看：**3.5 ~ 4.2 是一整片
-    #: 平底**，4.4 往上有确定性的变差（上一轮 `4.4 − 4.2` 顺位 t −2.95）。
-    #:
-    #: 顺位不单调（3.9 是个离群高点），但**鸣牌率 / 满1 / 奖励三列随门槛严格单调**
-    #: ——低门槛确实在做「多副露、快和、打点低」这一件事，只是那点顺位差被噪声盖住了。
-    #:
-    #: 定 **4.09** 而不是 4.0：平底里没有最优点，那就不要再调了——取一个**带零头的
-    #: 数**当标记，说明这一档是「设计上定的」、不是「扫出来的」。这个值同时落在
-    #: 4.0~4.1 那段（本轮顺位最好的两个点之一），不会掉进 4.4 那侧的坑。
-    #:
-    #: ## 2026-12-11 22:2x：4.09 → **2.6**，和 `tenkei_winrate` 成对切换
-    #:
-    #: 上一档的前提是「`tenkei` 不乘和率」。实测那套的量纲是坏的：`tenkei` 的向听
-    #: 梯度占 V 话语权 88%，`route_cost_progress` 只剩 12%（见 `tenkei_winrate`）。
-    #:
-    #: 打开 `tenkei_winrate` 会把 V 均值左移 1.15，所以门槛必须同步下移才能维持
-    #: 同样的 10.3% 放行率。**这两个字段是一个整体，单独改任何一个行为都会塌。**
-    #:
-    #: 800 种子 × 4 场（3,200 半庄、`random_seeds(800)`）四配置：
-    #:
-    #:     配置                       顺位     t      奖励     t      鸣牌    满1     满2    满3
-    #:     不乘和率 + 4.09（旧）       2.537  +1.9   −2.01   −1.9   0.384  29.2%   8.0%   1.2%
-    #:     乘和率   + 2.6（**本档**）  2.462  −2.0   +2.02   +2.0   0.330  26.5%   5.8%   0.6%
-    #:     乘和率   + 2.0              2.554  +2.7   −3.26   −3.0   0.485  36.6%  10.3%   1.5%
-    #:     乘和率   + 3.2              2.447  −2.7   +3.25   +3.0   0.216  18.5%   2.9%   0.2%
-    #:
-    #: 配对差：`2.6 − 4.09` 顺位 **t −2.39**、奖励 **t +2.37**（同放行率，差的是量纲）；
-    #: `3.2 − 2.6` 顺位 t −0.52、奖励 t +0.76，**分不开**。
-    #:
-    #: **取 2.6 而不是战绩数字略好的 3.2**：两者分不开，而 3.2 的满 1 只有 18.5%，
-    #: 掉出了「满 1 在 20~45% 都有顶尖选手」的带宽下沿。在统计等价的区间里取
-    #: 副露率更高的一档——副露倾向是可选择的风格，不是要逼近某个「人类均值」
-    #: （用户 2026-12-11 22:0x 定的口径，见 `开发记录.md`）。
-    #:
-    #: **2026-12-15 体检：默认配置下这个数没有消费者。** `meld_threshold_by_count` 非空时，
-    #: 吃碰和大明杠都取那张表；`should_meld` 里杠（ankan/kakan）还读它当 `take` 的门槛，
-    #: 但 `_kan_option` 只拿 `should_meld(...).score` 和 `_kan_bar` 比，不读 `.take`。
-    #: 所以默认路径上 `meld_threshold` 不决定任何动作；把 by_count 设 None、或直接调
-    #: `should_meld`（测试）时才用得到。详见 `鸣牌模块-体检.md`。
-    meld_threshold: float = 2.6
-    #: **按「鸣前已有副露组数」分档的 V 门槛**（2026-12-12 加）。
-    #:
-    #: `None` = 统一用 `meld_threshold`——与加这个字段之前**逐位等价**，默认
-    #: 不改变任何行为。设成元组时按 `ctx.n_melds` 取格：k=0 取第 0 格、越界取
-    #: 最后一格；**只对吃 / 碰 / 大明杠生效**，杠（ankan/kakan）仍用
-    #: `meld_threshold`——杠不是副露，想动它的门槛应该动 `meld_threshold` 本身。
+    #: 按 `ctx.n_melds` 取格：k=0 取第 0 格、越界取最后一格。吃 / 碰 / 大明杠的 `take` 用它；
+    #: 杠的 `take` 没人读（`_kan_option` 比的是 `_kan_bar`）。统一门槛写四格相同的 tuple。
+    #: （旧的标量 `meld_threshold` 2026-12-16 已删：默认被这张表盖住，没有消费者。）
     #:
     #: 为什么要它：1,000 场随机池测出 V ∈ [2.0, 2.6) 的 8,326 个候选**全被拒**、
     #: `[2.6, 3.2]` 的 6,037 个里 96% 被采纳（0.9.191）——门槛 2.6 是硬切。
@@ -659,10 +495,6 @@ class MeldConfig:
     #: k=0 2.6 / k=1 1.3 / k=2 1.05 / k=3+ 0.7。依据：0.9.194 的 2×2 里 k1=1.3
     #: 方向偏好（奖励 +0.52 vs −0.2~−0.29，t ~1.3），k≥2 的 0.7 与 1.05 分不开；
     #: 0.9.193 的 12 组合全在噪声内。
-    #:
-    #: **注意：设了它之后 k=0 也取第 0 格**，`meld_threshold` 只剩「杠（ankan/
-    #: kakan）的门槛」一个用途。`--set` 解析不了 None，要回统一门槛只能直接构造
-    #: `MeldConfig(meld_threshold_by_count=None)`（测试里就这么做）。
     meld_threshold_by_count: tuple[float, ...] = (2.6, 1.3, 1.05, 0.7)
     #: 吃的额外成本（V 尺度）。**不吃是全禁，这里是加价。**
     #:
@@ -1499,6 +1331,46 @@ class MeldConfig:
     #: 「没威胁就不扣」的动态。
     kakan_risk_pts: float = -50.0
 
+    # ── 2026-12-16：从模块常量迁进来的隐藏参数 ──
+    #: 向听推进分档值（旧模块常量 SPEED_BY_SHANTEN）。只在 winrate 关 / 没传
+    #: turn 的旧速度口径里用；默认和率差分的 d_speed 不走这里。
+    speed_by_shanten: tuple[float, ...] = (4.0, 4.0, 1.90, 0.81, 0.44)
+    #: 每张有效牌值多少 d_speed（旧 EFF_TO_SPEED）。同向听下进张差 / 待牌质量都用它。
+    eff_to_speed: float = 0.25
+    #: 进张的向听系数（旧 EFF_WEIGHT_BY_SHANTEN）。
+    eff_weight_by_shanten: tuple[float, ...] = (3.15, 1.03, 0.54, 0.38, 0.31)
+    #: 进张差值的封顶（旧 EFF_DIFF_CAP）。
+    eff_diff_cap: float = 5.0
+    #: 鸣完直接听牌时的待牌质量满分（旧 TENPAI_QUALITY_MAX）。
+    tenpai_quality_max: float = 1.2
+    #: 待牌质量拿满分的枚数（旧 TENPAI_QUALITY_FULL，两面 8 枚）。
+    tenpai_quality_full: float = 8.0
+    #: 点数 → V 单位的换算分母（旧 POINTS_PER_UNIT）。d_points / 本值 × points_weight。
+    points_per_unit: float = 1000.0
+    #: 未立直家的听牌概率表 [副露数][巡目段]（旧 THREAT_P，2026-12-15 全量重标）。
+    threat_p: tuple[tuple[float, ...], ...] = (
+        (0.003, 0.031, 0.080, 0.128),
+        (0.044, 0.190, 0.357, 0.434),
+        (0.184, 0.408, 0.579, 0.635),
+        (0.577, 0.781, 0.852, 0.849),
+    )
+    #: threat_p 的巡目分界（旧 _TURN_EDGES）：<=5 / <=9 / <=13 / 之后。
+    threat_turn_edges: tuple[int, ...] = (5, 9, 13)
+    #: 副露里宝牌的饱和曲线拐点 d/(d+本值)（旧 _DORA_HALF）。
+    threat_dora_half: float = 2.0
+    #: 牌河每张宝牌给威胁打的折（旧 _RIVER_DORA_STEP）。
+    threat_river_dora_step: float = 0.10
+    #: 牌河宝牌折扣的下限（旧 _RIVER_DORA_FLOOR）。
+    threat_river_dora_floor: float = 0.60
+    #: 立直家的威胁权重（旧 _RIICHI_THREAT=0.85，用户定的刻度）。
+    riichi_threat: float = 0.85
+    #: 威胁度封顶（旧 _STRESS_FULL）。
+    stress_full: float = 1.0
+    #: 「激进方压制门清家」强度（旧 _SUPPRESS）。
+    suppress: float = 0.5
+    #: 鸣牌升位时 d_points 的加成：每升一档 ×(1+本值×档数)（旧 act._GOAL_UP_BONUS）。
+    goal_up_bonus: float = 0.15
+
     def __post_init__(self) -> None:
         #: `tenkei_hold_bonus` 2026-12-11 从 `float` 改成 `tuple[float, ...]`。
         #:
@@ -1516,6 +1388,10 @@ class MeldConfig:
                 "tenkei_hold_bonus 是 tuple[float, ...]（下标 = 鸣之前的向听），"
                 "不是 float。扫参要写成冒号分隔："
                 "tenkei_hold_bonus=1.0:2.4:2.4:1.6:1.2:1.0")
+        if self.meld_threshold_by_count is None:
+            raise TypeError(
+                "meld_threshold_by_count 是 tuple（按明副露数取格）；"
+                "统一门槛就写四格相同的值，例如 meld_threshold_by_count=2.6:2.6:2.6:2.6")
 
 
 #: 恒不表态。接线用的默认值，也是「关掉」这一层的方式。
@@ -1782,7 +1658,7 @@ def _triggers(ctx: MeldContext, cfg: MeldConfig) -> list[Evidence]:
 #:
 #: **4→3 那档 0.44 比旧版 0.39 略高、3→2 从 0.43 抬到 0.81。** 上一版错在
 #: 把「远向听降档不值钱」当结论记住，其实是取样偏差。
-SPEED_BY_SHANTEN = (4.0, 4.0, 1.90, 0.81, 0.44)
+#: → 已迁进 MeldConfig.speed_by_shanten（2026-12-16）。
 
 #: 每多一张有效牌值多少分。
 #:
@@ -1800,7 +1676,7 @@ SPEED_BY_SHANTEN = (4.0, 4.0, 1.90, 0.81, 0.44)
 #:
 #: **乘上 `EFF_WEIGHT_BY_SHANTEN` 之后**每张的实值：听牌 0.79 / 一向听 0.26 /
 #: 二向听 0.14 / 三向听 0.09 / 四向听 0.08（见那张表）。
-EFF_TO_SPEED = 0.25
+#: → 已迁进 MeldConfig.eff_to_speed（2026-12-16）。
 
 #: 进张的「一张值多少」再乘一层向听系数。**只给进张用**，形状是
 #: `fit_eff_speed.py` 从和率表拟合出来的斜率（归一化到 `EFF_TO_SPEED = 0.25`）。
@@ -1813,7 +1689,7 @@ EFF_TO_SPEED = 0.25
 #: **这张表和杠无关**：杠用 `KAN_DRAW_BY_SHANTEN`。早先两处共用一张表，
 #: 于是标定一边就动另一边（改 W 的远向听档会让杠率跟着变 5 倍），
 #: 谁也没法单独标——见 0.9.39。
-EFF_WEIGHT_BY_SHANTEN = (3.15, 1.03, 0.54, 0.38, 0.31)
+#: → 已迁进 MeldConfig.eff_weight_by_shanten（2026-12-16）。
 
 #: 进张差值的封顶。
 #:
@@ -1821,7 +1697,7 @@ EFF_WEIGHT_BY_SHANTEN = (3.15, 1.03, 0.54, 0.38, 0.31)
 #: 和向听推进最高档（`SPEED_BY_SHANTEN[0] = 4.0`）同量级。旧值（0.08 × 1.5 =
 #: 0.12/张、封顶 12）对应 ±1.4——那是「进张几乎不影响决策」的量级，
 #: 正是这一维长期不起作用的直接原因。
-EFF_DIFF_CAP = 5.0
+#: → 已迁进 MeldConfig.eff_diff_cap（2026-12-16）。
 
 #: 两张杠的向听表 2026-12-09 从这里的模块常量搬进了 `MeldConfig`——
 #: 模块级常量没法按座位配，四个配置同桌轮转时就共用同一张表，扫参无从谈起。
@@ -1844,13 +1720,14 @@ EFF_DIFF_CAP = 5.0
 #: **1.2 是「分数」，不再乘向听系数。** 旧版写的是 `0.8 × EFF_WEIGHT_BY_SHANTEN[0]`
 #: = `0.8 × 1.5`，等于悄悄绑在进张那张表上——进张表一标定，待牌质量就跟着变。
 #: 现在把 0.8 那个系数直接折进来（0.8 × 1.5 = 1.2），分数值不变。
-TENPAI_QUALITY_MAX = 1.2
-TENPAI_QUALITY_FULL = 8.0
+#: → 已迁进 MeldConfig.tenpai_quality_max（2026-12-16）。
+#: → 已迁进 MeldConfig.tenpai_quality_full（2026-12-16）。
 
 
 def speed_gain(before: int, after: int, *,
                eff_before: int = 0, eff_after: int = 0,
-               turn: int | None = None) -> float:
+               turn: int | None = None,
+               cfg: MeldConfig | None = None) -> float:
     """速度增量。
 
     ## 两个口径，`turn` 决定用哪个
@@ -1896,6 +1773,8 @@ def speed_gain(before: int, after: int, *,
 
     一个都不传时三项全跳过——老调用方行为不变。
     """
+    if cfg is None:
+        cfg = current()
     if turn is not None and winrate.current().enabled and winrate.current().meld_speed:
         return winrate.speed_delta(before, eff_before, after, eff_after, turn)
 
@@ -1903,25 +1782,25 @@ def speed_gain(before: int, after: int, *,
     # 从 before 降到 after 是好几步，每一步「降之前」的向听数不同：
     # 4→2 是 4→3（值 0.25）加 3→2（值 0.63），不是按 2 查一次。
     for s in range(max(0, after) + 1, max(0, before) + 1):
-        total += SPEED_BY_SHANTEN[min(s, len(SPEED_BY_SHANTEN) - 1)]
+        total += cfg.speed_by_shanten[min(s, len(cfg.speed_by_shanten) - 1)]
 
     if after <= 0 and eff_after:
         # 听牌档的「待牌质量」，分数已含向听系数，见 TENPAI_QUALITY_MAX。
         if before > 0:
-            total += (TENPAI_QUALITY_MAX
-                      * min(1.0, eff_after / TENPAI_QUALITY_FULL))
+            total += (cfg.tenpai_quality_max
+                      * min(1.0, eff_after / cfg.tenpai_quality_full))
         elif eff_before:
             #: **本来就听牌的时候不能白给这份质量分。** 那是绝对质量，不是增量：
             #: 暗杠/加杠的向听常常不动，杠完还听牌、不杠也还是听牌，白给就等于
             #: 奖励「杠完没变差」。这里改成比待牌张数——杠掉四张之后待牌从两面
             #: 8 枚缩到单吊 3 枚，那 5 枚的损失得算进去。
-            diff = max(-EFF_DIFF_CAP,
-                       min(EFF_DIFF_CAP, eff_after - eff_before))
-            total += diff * EFF_TO_SPEED * EFF_WEIGHT_BY_SHANTEN[0]
+            diff = max(-cfg.eff_diff_cap,
+                       min(cfg.eff_diff_cap, eff_after - eff_before))
+            total += diff * cfg.eff_to_speed * cfg.eff_weight_by_shanten[0]
     elif after == before and eff_before and eff_after:
-        diff = max(-EFF_DIFF_CAP, min(EFF_DIFF_CAP, eff_after - eff_before))
-        idx = min(max(after, 0), len(EFF_WEIGHT_BY_SHANTEN) - 1)
-        total += diff * EFF_TO_SPEED * EFF_WEIGHT_BY_SHANTEN[idx]
+        diff = max(-cfg.eff_diff_cap, min(cfg.eff_diff_cap, eff_after - eff_before))
+        idx = min(max(after, 0), len(cfg.eff_weight_by_shanten) - 1)
+        total += diff * cfg.eff_to_speed * cfg.eff_weight_by_shanten[idx]
     return total
 
 
@@ -1989,7 +1868,7 @@ def kan_speed_gain(kind: str, shanten_after: int, *,
 #: 实测 V 被推到 3998，`route_cost` 和 `d_speed` 完全不起作用。
 #:
 #: 取 1000 点 = 1.0，量级就对齐了：门清那份期权（`route_cost[0]=2.0`）≈ 2000 点。
-POINTS_PER_UNIT = 1000.0
+#: → 已迁进 MeldConfig.points_per_unit（2026-12-16）。
 
 
 #: 每家**施压的程度**，0~1。按 `n_melds` 索引（3 副露及以上取最后一格）。
@@ -2034,15 +1913,10 @@ POINTS_PER_UNIT = 1000.0
 #: **门清不再是 0。** 这是有意的：早先「没人立直/三副露就整体不算」是为了避免
 #: 噪声（`danger()` 对门清家给的是「假设他听牌」），现在换成真实听牌概率，
 #: 门清家按 0.3%~12.8% 参与，噪声问题由概率本身解决。
-THREAT_P = (
-    (0.003, 0.031, 0.080, 0.128),
-    (0.044, 0.190, 0.357, 0.434),
-    (0.184, 0.408, 0.579, 0.635),
-    (0.577, 0.781, 0.852, 0.849),
-)
+#: → 已迁进 MeldConfig.threat_p（2026-12-16）。
 
 #: 巡目分段的边界，和 `fit_threat.TURN_EDGES` / `winrate.TURN_EDGES` 一致。
-_TURN_EDGES = (5, 9, 13)
+#: → 已迁进 MeldConfig.threat_turn_edges（2026-12-16）。
 
 #: 副露里几张宝牌算「加成到一半」——`d / (d + _DORA_HALF)` 的拐点。
 #:
@@ -2058,14 +1932,14 @@ _TURN_EDGES = (5, 9, 13)
 #:
 #: 取 2 是「两张宝牌抵掉一半剩余空间」：两副露 base 0.45 → 一张 0.63、两张
 #: 0.73；三副露 0.85 → 一张 0.90、两张 0.93。
-_DORA_HALF = 2.0
+#: → 已迁进 MeldConfig.threat_dora_half（2026-12-16）。
 
 #: 牌河里每张宝牌给整体威胁打多少折，以及折扣下限。
 #:
 #: 四张宝牌总量固定，躺在河里的越多，还在别人手里的越少。下限 0.6 是防止
 #: 「河里 4 张宝牌」把威胁压到接近 0——那时候牌形和听牌证据仍是主要信息。
-_RIVER_DORA_STEP = 0.10
-_RIVER_DORA_FLOOR = 0.60
+#: → 已迁进 MeldConfig.threat_river_dora_step（2026-12-16）。
+#: → 已迁进 MeldConfig.threat_river_dora_floor（2026-12-16）。
 
 #: **立直家的威胁权重：0.85，不是 1.0。**
 #:
@@ -2087,7 +1961,7 @@ _RIVER_DORA_FLOOR = 0.60
 #: 晚立直真正特殊的地方在打点：明知和牌率不足还要立直，说明对打点等其他
 #: 指标的期望更高，铳了更疼。这一层 `danger()` 看不见（按放铳率拟合的），
 #: 所以现在保持常数 0.85；等「打点威胁」单独建起来再谈分档。
-_RIICHI_THREAT = 0.85
+#: → 已迁进 MeldConfig.riichi_threat（2026-12-16）。
 
 #: 「场上危险度」的满分刻度，= 1.0。
 #:
@@ -2097,7 +1971,7 @@ _RIICHI_THREAT = 0.85
 #:
 #: **不拿并集的分母去归一化。** 那样单家立直会被抬到 0.87 左右，等于把
 #: 用户给的刻度悄悄改掉。
-_STRESS_FULL = 1.0
+#: → 已迁进 MeldConfig.stress_full（2026-12-16）。
 
 #: 「激进方压制门清家」的强度：场上最强的激进家满额（立直 = 0.85）时，
 #: 还在门清摸牌的家按 `1 − _SUPPRESS × 那个权重` 折算它的威胁。
@@ -2112,18 +1986,19 @@ _STRESS_FULL = 1.0
 #: 0.5 是起点。注意它在**求和**口径下完全无效（立直在场时总和已超 1，截断把
 #: 压制吃干净了，`MJ_SUPPRESS=0` 和 `0.5` 两档各 300 场结果逐位相近）；换到
 #: 概率并集才真的生效。
-_SUPPRESS = 0.5
+#: → 已迁进 MeldConfig.suppress（2026-12-16）。
 
 
-def _turn_bucket(turn: int) -> int:
+def _turn_bucket(turn: int, cfg: MeldConfig) -> int:
     """巡目段下标，和 `fit_threat._bucket` 同一套边界。"""
-    for i, e in enumerate(_TURN_EDGES):
+    edges = cfg.threat_turn_edges
+    for i, e in enumerate(edges):
         if turn <= e:
             return i
-    return len(_TURN_EDGES)
+    return len(edges)
 
 
-def _threat_of(o) -> float:
+def _threat_of(o, cfg: MeldConfig) -> float:
     """这家施压的程度 = **他此刻听牌的概率** × 宝牌加成。
 
     基线取 `THREAT_P[副露数][巡目段]`——人类牌谱实测的条件概率，立直恒为 1.0
@@ -2136,11 +2011,11 @@ def _threat_of(o) -> float:
     所以永远 ≤ 1.0，也不会把已经是 0.85 的值推到 1 以上。
     """
     if getattr(o, "riichi", False):
-        return _RIICHI_THREAT
-    n = min(max(getattr(o, "n_melds", 0), 0), len(THREAT_P) - 1)
-    base = THREAT_P[n][_turn_bucket(getattr(o, "n_discards", 0))]
+        return cfg.riichi_threat
+    n = min(max(getattr(o, "n_melds", 0), 0), len(cfg.threat_p) - 1)
+    base = cfg.threat_p[n][_turn_bucket(getattr(o, "n_discards", 0), cfg)]
     d = getattr(o, "dora_in_melds", 0)
-    return base + (1.0 - base) * d / (d + _DORA_HALF)
+    return base + (1.0 - base) * d / (d + cfg.threat_dora_half)
 
 
 def _is_aggressive(o) -> bool:
@@ -2148,7 +2023,7 @@ def _is_aggressive(o) -> bool:
     return bool(getattr(o, "riichi", False)) or getattr(o, "n_melds", 0) >= 1
 
 
-def _threat_weights(opps) -> list:
+def _threat_weights(opps, cfg: MeldConfig | None = None) -> list:
     """各家的威胁权重，含「激进方压制门清家」这条交互。返回 `[(w, opp)]`。
 
     `_threat_of` 只看**这一家自己**的听牌概率。但场上有人明显在进攻（立直、
@@ -2162,8 +2037,10 @@ def _threat_weights(opps) -> list:
     只压门清家。已经副露的家骑虎难下（手牌都亮出来了），别人立直也不会让他们
     退回去——而且「立直 + 三副露 = 满分」这个锚点也要求三副露那一份完整计入。
     """
-    ws = [(_threat_of(o), o) for o in opps]
-    if _SUPPRESS <= 0:
+    if cfg is None:
+        cfg = current()
+    ws = [(_threat_of(o, cfg), o) for o in opps]
+    if cfg.suppress <= 0:
         return ws
     agg = [w for w, o in ws if _is_aggressive(o)]
     if not agg:
@@ -2172,12 +2049,12 @@ def _threat_weights(opps) -> list:
     out = []
     for w, o in ws:
         if not _is_aggressive(o):
-            w *= 1.0 - _SUPPRESS * top
+            w *= 1.0 - cfg.suppress * top
         out.append((w, o))
     return out
 
 
-def stress_of(opps) -> float:
+def stress_of(opps, cfg: MeldConfig | None = None) -> float:
     """**场况危险度（0~1）**：各家威胁的概率并集 `1 − Π(1 − w_o)`。
 
     和 `safety_gain` 里的总权重同源，但**不乘**那边两样东西：
@@ -2197,7 +2074,7 @@ def stress_of(opps) -> float:
     `scope`（攻守档位推进）、探针。早先各写一份，改一处另外两处不跟。
     """
     rest = 1.0
-    for w, _o in _threat_weights(opps):
+    for w, _o in _threat_weights(opps, cfg):
         rest *= 1.0 - w
     return 1.0 - rest
 
@@ -2268,7 +2145,7 @@ def _cap(counts, threats) -> float:
     return total
 
 
-def safety_gain(counts_before, counts_after, opps) -> float:
+def safety_gain(counts_before, counts_after, opps, cfg: MeldConfig | None = None) -> float:
     """鸣牌前后，手里「能安全打出去」的容量差。**负 = 退路变少。**
 
     ## 为什么不是「安牌张数差」
@@ -2304,7 +2181,9 @@ def safety_gain(counts_before, counts_after, opps) -> float:
     鸣牌手里少 2~3 张（13 → 10），容量必然小一截。**那就是「退路变少」本身**，
     要留着；按张数归一化掉，等于说「少两张不心疼」。
     """
-    pairs = [(w, o) for w, o in _threat_weights(opps) if w > 0]
+    if cfg is None:
+        cfg = current()
+    pairs = [(w, o) for w, o in _threat_weights(opps, cfg) if w > 0]
     if not pairs:
         return 0.0
     #: 各家权重按**概率并集**合成：`1 − Π(1 − w)`，「至少有一家施压」的程度。
@@ -2323,7 +2202,7 @@ def safety_gain(counts_before, counts_after, opps) -> float:
     rest = 1.0
     for p in pairs:
         rest *= 1.0 - p[0]
-    w = min(_STRESS_FULL, 1.0 - rest)
+    w = min(cfg.stress_full, 1.0 - rest)
     #: **牌河里的宝牌是「已经出局」的宝牌。** 四张总量固定，躺在河里的越多，
     #: 还在别人手里的越少，整体威胁该下调。这是全局折扣（不属于某一家），
     #: 所以乘在这里而不是 `_threat_of` 里。
@@ -2332,7 +2211,7 @@ def safety_gain(counts_before, counts_after, opps) -> float:
     #: `n_melds` / `danger` 几项的对象测单项（见 `tests/test_meld.py` 的 `opp()`
     #: 和 `rule.py` 里同一处的说明），多要一个字段就 AttributeError。
     river_dora = sum(getattr(o, "dora_in_river", 0) for o in opps)
-    w *= max(_RIVER_DORA_FLOOR, 1.0 - _RIVER_DORA_STEP * river_dora)
+    w *= max(cfg.threat_river_dora_floor, 1.0 - cfg.threat_river_dora_step * river_dora)
     return w * (_cap(counts_after, pairs) - _cap(counts_before, pairs))
 
 
@@ -2472,8 +2351,8 @@ def should_meld(v: MeldValue, ctx: MeldContext,
         ) * cfg.tenkei_weight * cfg.situation_gain
 
     raw = (v.d_speed * cfg.speed_weight * cfg.situation_gain
-             + v.d_points / POINTS_PER_UNIT * cfg.points_weight
-             + v.d_value / POINTS_PER_UNIT * cfg.value_weight
+             + v.d_points / cfg.points_per_unit * cfg.points_weight
+             + v.d_value / cfg.points_per_unit * cfg.value_weight
              + v.d_safety * cfg.safety_weight
              - cost
              - penalty
@@ -2485,15 +2364,11 @@ def should_meld(v: MeldValue, ctx: MeldContext,
     bonus = sum(e.weight for e in triggers)
     total = raw + bonus
 
-    #: 门槛：默认用统一的 `meld_threshold`；配了 `meld_threshold_by_count`
-    #: 时按「鸣前已有几组副露」取格。**杠不受影响**——`_kan_decide` 的 kind 是
-    #: ankan/kakan，它想动门槛应该动 `meld_threshold` 自己。
-    bar = cfg.meld_threshold
-    if (cfg.meld_threshold_by_count is not None
-            and ctx.meld_kind in ("chi", "pon", "daiminkan")):
-        _i = min(max(0, int(ctx.n_melds)),
-                 len(cfg.meld_threshold_by_count) - 1)
-        bar = cfg.meld_threshold_by_count[_i]
+    #: 门槛：按「鸣前已有几组副露」取格（`meld_threshold_by_count`）。
+    #: 吃碰 / 大明杠的 `take` 用它；杠的 `take` 没人读（`_kan_option` 比的是
+    #: `_kan_bar`），取格只是同一个式子统一算。
+    _tbl = cfg.meld_threshold_by_count
+    bar = _tbl[min(max(0, int(ctx.n_melds)), len(_tbl) - 1)]
 
     reasons: list[str] = []
     if penalty:

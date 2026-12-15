@@ -80,7 +80,7 @@ def scan_bot(seed: int) -> dict:
     #: configure 过，子进程是全新解释器，配置不会继承——第一版漏了这一步，
     #: 跑出来的是「副露模块关着」的老门槛行为（首鸣 100% 在 1 向听），
     #: 跟真实 V 判出来的结果差得远。
-    configure(cfg=MeldConfig(enabled=True, meld_threshold=THRESHOLD))
+    configure(cfg=MeldConfig(enabled=True, meld_threshold_by_count=(THRESHOLD, THRESHOLD, THRESHOLD, THRESHOLD)))
     r = play_one(seed)
     return scan_seat(r["events"], 0)
 

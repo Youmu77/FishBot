@@ -57,15 +57,16 @@ def _speed_parts(sb: int, sa: int, eb: int, ea: int) -> tuple[float, float]:
     """
     from mjbot import meld as M
 
+    cfg = M.current()
     if sb < 0 or sa < 0:
         return 0.0, 0.0
     a = 0.0
     for s in range(max(0, sa) + 1, max(0, sb) + 1):
-        a += M.SPEED_BY_SHANTEN[min(s, len(M.SPEED_BY_SHANTEN) - 1)]
+        a += cfg.speed_by_shanten[min(s, len(cfg.speed_by_shanten) - 1)]
     c = 0.0
     if sa <= 0 and eb and ea:
-        diff = max(-M.EFF_DIFF_CAP, min(M.EFF_DIFF_CAP, ea - eb))
-        c = diff * M.EFF_TO_SPEED * M.EFF_WEIGHT_BY_SHANTEN[0]
+        diff = max(-cfg.eff_diff_cap, min(cfg.eff_diff_cap, ea - eb))
+        c = diff * cfg.eff_to_speed * cfg.eff_weight_by_shanten[0]
     return a, c
 
 

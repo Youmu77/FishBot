@@ -53,7 +53,7 @@ CONFIGS: list[tuple[str, tuple[float, ...]]] = [
 
 
 def _init_worker(tbl: tuple[float, ...]) -> None:
-    configure(cfg=MeldConfig(enabled=True, meld_threshold=THRESHOLD,
+    configure(cfg=MeldConfig(enabled=True, meld_threshold_by_count=(THRESHOLD, THRESHOLD, THRESHOLD, THRESHOLD),
                              tenkei_by_shanten=tbl))
 
 

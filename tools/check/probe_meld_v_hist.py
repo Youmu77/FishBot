@@ -44,10 +44,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools" / "game"))
 
 import mjbot.act as act                                # noqa: E402
-from mjbot.meld import (MELD_DEFAULT, MeldConfig, POINTS_PER_UNIT,  # noqa: E402
+from mjbot.meld import (MELD_DEFAULT, MeldConfig,  # noqa: E402
                         configure, route_cost, tenkei_gain)
 
-configure(cfg=MeldConfig(enabled=True, meld_threshold=0.0))
+configure(cfg=MeldConfig(enabled=True, meld_threshold_by_count=(0.0, 0.0, 0.0, 0.0)))
 
 EDGES = (-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 3.6, 5.0, 10.0, 1e9)
 LABELS = ("<-2", "-2~-1", "-1~0", "0~1", "1~2", "2~3", "3~3.6", "3.6~5",
@@ -104,7 +104,7 @@ def patched(v, ctx, cfg=None, level=0.0):
 
     a = acc.setdefault(n, dict.fromkeys(COMP, 0.0))
     a["dspeed"] += v.d_speed * c.speed_weight
-    a["dpoints"] += v.d_points / POINTS_PER_UNIT * c.points_weight
+    a["dpoints"] += v.d_points / c.points_per_unit * c.points_weight
     a["dsafety"] += v.d_safety * c.safety_weight
     a["cost"] += cost
     a["tenkei"] += tenkei
