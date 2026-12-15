@@ -3,7 +3,7 @@
     python tools/check/fmt_md_tables.py --check          # 只报告，不改
     python tools/check/fmt_md_tables.py --write          # 改
     python tools/check/fmt_md_tables.py --check README.md 开发记录.md
-    python tools/check/fmt_md_tables.py --check 开发记录-分卷/*.md   # 子目录不在默认范围内
+    python tools/check/fmt_md_tables.py --check some_dir/*.md   # 子目录不在默认范围内
 
 ## 为什么需要这个
 
