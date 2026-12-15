@@ -26,13 +26,14 @@
 > 第一轮里 0.10.4 手调表在 1.35~1.80 下曾判负（1−0 顺位 +0.0629，t +3.19），用户决定保留新表。
 > 仍没有新的全量绝对基线，别和旧数字相减。更早的基线是样本不独立的旧口径。
 > **0.10.7（2026-12-15）口径修正**：`MeldContext.n_melds` 只数明副露（`state.n_open_melds`，暗杠不算）——暗杠后下一次吃 / 碰回到正确的那一格。
+> **0.10.8（2026-12-15）混全带补副露**：进度分子改 `_yao_groups(counts13) + _meld_yao_groups(melds)`（结构化副露逐组带幺算 1 组）；`_chanta_dead` 同时看副露——不带幺的副露组判死（中张碰 / 吃 234 / 中张暗杠 → 混全带 0）。
 
-| 项       | 值                                                                                                   |
-| -------- | ---------------------------------------------------------------------------------------------------- |
-| 代码快照 | `开发记录.md` **0.10.7**；`all` 含 planner 和 `value` depth 1                                        |
-| 自测     | **1,707 项 / 26 文件**（`python run_tests.py`，约 20 秒）                                            |
-| 回归冒烟 | **四席全 `all` 的 40 半庄**（`quad.py --n 40 all all all all`）；引擎判非法 **0** / 决策层异常 **0** |
-| 线上     | 0.10.0 在 riichi.dev 打过 143 场（到第 111 场平均顺位 2.396，chombo 0）；**0.10.1~0.10.7 未上线**    |
+| 项       | 值                                                                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 代码快照 | `开发记录.md` **0.10.8**；`all` 含 planner 和 `value` depth 1                                                                              |
+| 自测     | **1,713 项 / 26 文件**（`python run_tests.py`，约 20 秒）                                                                                  |
+| 回归冒烟 | **四席全 `all` 的 40 半庄**（`quad.py --n 40 all all all all`）；引擎判非法 **0** / 决策层异常 **0**                                       |
+| 线上     | 0.10.7 已上线 ranked（日志 `线上日志/线上-0.10.7-ranked-2026-12-15.log`）；当前总战绩看 [riichi.dev/bots/775](https://riichi.dev/bots/775) |
 
 **日常验收只有两条：`run_tests.py` + 四席全 `all` 的 40 半庄冒烟。** 0.10.6 起线上每半庄随机 `speed_weight` 1.10~1.60（0.9.219 起是 1.35~1.80），「逐位不变」不再复现（0.9.229 定口径）；冒烟只回答「跑得完、非法 0、异常 0」，不判强弱——判强弱走 `duel.py` / `quad.py`。`simple.py 150` 只看崩不崩（模块档位 0.9.231 已删）。
 
@@ -69,7 +70,7 @@ tools/                 可以独立跑的脚本
   game/   corpus/      对局与基准 / 牌谱转换
   tune/   check/       扫参与标定 / 探针与四道闸
   live/   train/       线上壳（riichi.dev）/ 环境检查
-tests/                 自测，26 个文件 1,707 项（入口 `run_tests.py`）
+tests/                 自测，26 个文件 1,713 项（入口 `run_tests.py`）
 牌谱/                  人类语料 + 引擎生成的 mjai
   human_new/           **16,713 份天凤半庄 .mjlog = 当前语料**（读之前要先转写）
 牌谱真/                从人类语料抽 1,500 份转成的 mjai（标定、回放）
@@ -133,7 +134,7 @@ python tools\check\check_hand.py "22334455m234s234p" 3m ron
 python tools\check\build_table.py                 # 重建向听表（约 100 秒）
 
 # ── 四道闸（分开跑，run_tests 不含后三道） ──
-python run_tests.py                        # 自测：1,707 项 / 26 文件，约 20 秒
+python run_tests.py                        # 自测：1,713 项 / 26 文件，约 20 秒
 python tools\check\audit_docs.py           # 文档里的参数值 vs 代码默认值
 python tools\check\fmt_md_tables.py --check  # md 表格按显示宽度对齐，要 0 块待修
 python tools\check\audit_knobs.py --strict   # 新配置类有没有 `--set` 出口
@@ -149,6 +150,8 @@ pip install riichienv      # 真引擎，只用标准库跑不了
 开关：`--riichi --oya --dora:N --ura:N --red:N`、`--fuuro:234m`、
 `--fuuro:ankan:1111m` / `--fuuro:daiminkan:1111m`（暗明符不同，必须分开写）、
 局信息役 `--ippatsu --haitei --houtei --rinshan --chankan --tenhou --chiihou`。
+
+线上总战绩看 [riichi.dev/bots/775](https://riichi.dev/bots/775)（场数、顺位、rating 以页面为准）；线上是真人 / 别家 bot 的桌子，不能和四席自对抗的数字相减。
 
 ---
 

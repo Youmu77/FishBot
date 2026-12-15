@@ -759,6 +759,43 @@ def main() -> int:
     _low = parts(S_CH_LOW, yaku_grad=True)["混全带"]
     near("grad：同样的手牌拿到 3.5 × 0.25²", _low, 3.5 * 0.25 ** 2, 1e-9)
 
+    #: **副露的带幺组要算进进度**（2026-12-15 修，待办 0f）。此前分子只数
+    #: `counts13`（手牌）、分母 `need` 却已按副露缩小：两副带幺碰 + 7 张不带幺
+    #: 的手牌进度本应是 (0 + 2)/2 = 1.0，修复前拿到 0 分。
+    _YAO_MELDS = [{"kind": "pon", "tiles": [to_id("1m")] * 3},
+                  {"kind": "pon", "tiles": [to_id("9s")] * 3}]
+    near("副露两组带幺碰 + 手牌不带幺 → 进度 2/2，满分",
+         parts("4m 5m 6m 4p 5p 6p 5s", melds=["1m 1m 1m", "9s 9s 9s"],
+               n_melds=2, struct=_YAO_MELDS, yaku_grad=True)["混全带"],
+         3.5, 1e-9)
+    near("同上 + 手牌自有一组带幺（123p）→ 3/2 顶到 1，不溢出",
+         parts("1p 2p 3p 7p 8p 5s 5s", melds=["1m 1m 1m", "9s 9s 9s"],
+               n_melds=2, struct=_YAO_MELDS, yaku_grad=True)["混全带"],
+         3.5, 1e-9)
+    #: 反向：不带幺的副露组是定型的不合格组，整条混全带已死（待办 0f）。
+    _BAD_PON = [{"kind": "pon", "tiles": [to_id("5m")] * 3},
+                {"kind": "pon", "tiles": [to_id("9s")] * 3}]
+    check("副露碰了中张 5m → 混全带 0（即便手牌全是带幺组）",
+          parts("1m 2m 3m 7p 8p 9p 5s", melds=["5m 5m 5m", "9s 9s 9s"],
+                n_melds=2, struct=_BAD_PON, yaku_grad=True)["混全带"], 0.0)
+    check("副露吃了 234m → 混全带 0",
+          parts("1p 2p 3p 7s 8s 9s 5s 5s 9s 9s", melds=["2m 3m 4m"],
+                n_melds=1, yaku_grad=True,
+                struct=[{"kind": "chi", "tiles": [to_id("2m"), to_id("3m"),
+                                                   to_id("4m")]}])["混全带"], 0.0)
+    check("暗杠中张 5m → 混全带 0",
+          parts("1p 2p 3p 7s 8s 9s 5s 5s 9s 9s", melds=["5m 5m 5m 5m"],
+                n_melds=1, struct=[meld_struct("ankan", "5m", 4)],
+                yaku_grad=True)["混全带"], 0.0)
+    #: 防误杀：副露顺子里的 2m/3m 若并进平铺计数，会和手牌 22m 对子拼成
+    #: 222m 被当成「中张刻子」。按结构化副露逐组判，123m 带幺，路没死。
+    near("吃 123m + 手牌 22m 对子 → 不误判死",
+         parts("2m 2m 7p 8p 9p 5s 5s 9s 9s 9s", melds=["1m 2m 3m"],
+               n_melds=1, yaku_grad=True,
+               struct=[{"kind": "chi", "tiles": [to_id("1m"), to_id("2m"),
+                                                  to_id("3m")]}])["混全带"],
+         3.5, 1e-9)
+
     # ── 混老头 ──
     #: 用户 17:5x：「考虑三对起赋分，清老头同」。混老头要 4 组幺九刻子 + 1 个
     #: 雀头，手里连三组对子都没有就是另一手牌，不该拿到这条路的分数。
