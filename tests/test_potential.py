@@ -344,6 +344,44 @@ def main() -> int:
               melds=("N N N",), n_melds=1)
     check("副露不给国士", p["国士"], 0.0)
 
+    # ── 九莲宝灯（2026-12-15 新接线） ──
+    import mjbot.potential as _pot
+    print("\n【九莲宝灯：同色 1112345678999，1/9 第 1/2/3 张权重 1:4:9】")
+    near("同色 1112345678999 的 13 张 = 满",
+         parts("1m 1m 1m 2m 3m 4m 5m 6m 7m 8m 9m 9m 9m")["九莲宝灯"], 20.0, 1e-9)
+    #: 1 只有 1 张、8 张门外杂牌：完成度 = (7 + 1 + 1)/35，阻尼 1+0.3×4。
+    near("只有一张 1m + 四张门外牌：20×(9/35)/(1+0.3×4)",
+         parts("1m 2m 3m 4m 5m 6m 7m 8m 9m E E E E")["九莲宝灯"],
+         20.0 * (9 / 35) / (1 + 0.30 * 4), 1e-9)
+    #: 两张 1m：1 端权重 1+4=5（不是 2）；总分 (7+5+1)/35，阻尼 1+0.3×3。
+    near("两张 1m：1 端权重 5 → 20×(13/35)/(1+0.3×3)",
+         parts("1m 1m 2m 3m 4m 5m 6m 7m 8m 9m E E E")["九莲宝灯"],
+         20.0 * (13 / 35) / (1 + 0.30 * 3), 1e-9)
+    #: 两张 1m + 三张 9m：1 端 5、9 端 14、中张 7 → 26/35，阻尼 1+0.3×1。
+    near("两张 1m + 三张 9m → 20×(26/35)/(1+0.3×1)",
+         parts("1m 1m 2m 3m 4m 5m 6m 7m 8m 9m 9m 9m E")["九莲宝灯"],
+         20.0 * (26 / 35) / (1 + 0.30 * 1), 1e-9)
+    #: 9 端同样按 1:4:9 累加（满 3 张 = 14，第 4 张不再加）：这里 1m 一张(1)、
+    #: 9m 四张(14)、2~8 各一张(7) → 22/35，门外 E 一张阻尼 1.3。
+    near("9m 四张（封顶 14）+ 1m 一张 → 20×(22/35)/(1+0.3×1)",
+         parts("1m 2m 3m 4m 5m 6m 7m 8m 9m 9m 9m 9m E")["九莲宝灯"],
+         20.0 * (22 / 35) / (1 + 0.30 * 1), 1e-9)
+    #: 种类不足 6 种不给（照国士门槛）。
+    check("同色只有 5 种 → 不给九莲",
+          parts("1m 1m 1m 2m 3m 4m 5m E E E E E E E")["九莲宝灯"], 0.0)
+    #: 副露 → 门清限定，不给。
+    check("副露不给九莲",
+          parts("1m 1m 1m 2m 3m 4m 5m 6m 7m 8m 9m 9m 9m",
+                melds=("N N N",), n_melds=1)["九莲宝灯"], 0.0)
+    #: 任何花色都可以。
+    near("花色不限：p/s 同样满",
+         parts("9s 9s 9s 8s 7s 6s 5s 4s 3s 2s 1s 1s 1s")["九莲宝灯"], 20.0, 1e-9)
+    #: 满分公式：与国士同番数 / 同偏好 / 同和率（曲线暂照抄国士）。
+    check("九莲宝灯 _PROB_HAN = 13（单倍役满）", _pot._PROB_HAN["九莲宝灯"], 13)
+    check("默认满分与国士相同（都 13 番 × 0.7 × yaku_pph × 1.4 × 0.35）",
+          round(_pot._full_value("九莲宝灯", PotentialConfig()), 6),
+          round(_pot._full_value("国士", PotentialConfig()), 6))
+
     # ── 大三元 ──
     print("\n【大三元：三刻以外一律压到四成以下】")
     p = parts("P P P F F F C C C 2m 3m 4m 9p")
@@ -1238,8 +1276,8 @@ def main() -> int:
            "平和", "混老头", "三色同刻", "三暗刻",
            "四暗刻", "国士", "大三元",
            "清老头", "小四喜", "大四喜",
-           "字一色", "绿一色"])
-    check("键数是 24（`yaku_split` 元组的长度）", len(_keys), 24)
+           "字一色", "绿一色", "九莲宝灯"])
+    check("键数是 25（`yaku_split` 元组的长度；九莲宝灯追加在末尾）", len(_keys), 25)
     check("`YAKU_KEYS` 里没有重复项",
           len(set(_pot.YAKU_KEYS)), len(_pot.YAKU_KEYS))
 
@@ -1275,8 +1313,8 @@ def main() -> int:
                   "小四喜", "大四喜", "字一色", "绿一色"]))
     check("`_PROB5` 是 `_PROB_HAN` 的子集",
           sorted(k for k in _pot._PROB5 if k not in _pot._PROB_HAN), [])
-    check("`_PROB_HAN` 有 24 项（全部 `YAKU_KEYS`）",
-          len(_pot._PROB_HAN), 24)
+    check("`_PROB_HAN` 有 25 项（全部 `YAKU_KEYS`）",
+          len(_pot._PROB_HAN), 25)
     #: 番数要和 `_YAKU_HAN` 对得上——那张表是 `route_cost` 的口径，两处漂了就是
     #: 「潜力分按 2 番算、丢失番数按 3 番算」，两边都不报错。三暗刻 / 四暗刻
     #: 不在那张表里（它们不走 `route_cost`），按天凤规单写。
@@ -1379,9 +1417,10 @@ def main() -> int:
     #: 0.10.4 手调值 A/B 用的开关；默认 False 不改变现役。
     _legacy = PotentialConfig(yaku_legacy=True)
     _current = PotentialConfig()
-    check("yaku_legacy 的旧满分合计 = 1,427.09（默认 scale 0.35）",
+    #: 2026-12-15 九莲宝灯入表：legacy 表下它按默认偏好 1.0 计，+122.21 至 1,549.31。
+    check("yaku_legacy 的旧满分合计 = 1,549.31（默认 scale 0.35；含九莲按 1.0 偏好）",
           round(sum(_pot._full_value(k, _legacy) for k in _pot._PROB_HAN), 2),
-          1427.09)
+          1549.31)
     check("yaku_legacy 用 0.10.3 旧表：役牌 / 三色 / 三暗刻 与现役不同",
           [_pot._full_value(k, _legacy) != _pot._full_value(k, _current)
            for k in ("役牌", "三色", "三暗刻")], [True, True, True])
@@ -1392,9 +1431,10 @@ def main() -> int:
     #: 0.10.6 基线：yaku_pref_scale 默认 0.5 → 0.35（0.10.5 第二轮 2×2 第四格）。
     check("默认 yaku_pref_scale = 0.35（0.10.6 基线）",
           PotentialConfig().yaku_pref_scale, 0.35)
-    check("默认新表满分合计 = 2,120.36（6,058.17 × 0.35）",
+    #: 2026-12-15 九莲宝灯入表：+13 番 × 0.7 × 38.372 × 1.4 × 0.35 = +171.10。
+    check("默认新表满分合计 = 2,291.46（含九莲；6,547.02 × 0.35）",
           round(sum(_pot._full_value(k, _current) for k in _pot._PROB_HAN), 2),
-          2120.36)
+          2291.46)
 
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     return 1 if fail else 0

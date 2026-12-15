@@ -1,4 +1,4 @@
-"""生成 `役种参数.md`：24 项役种「口径 B」全表。
+"""生成 `役种参数.md`：25 项役种「口径 B」全表。
 
     python tools/check/dump_yaku_table.py
     python tools/check/fmt_md_tables.py --write     # 对齐表格宽度
@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from mjbot import potential as P
 
 CFG = P.PotentialConfig()
-#: 满分表按**公式原值**算（`scale = 1.0`），不按当前默认——这样 24 项的满分是
+#: 满分表按**公式原值**算（`scale = 1.0`），不按当前默认——这样 25 项的满分是
 #: 「番数 × 和率 × pph × 偏好」的定义值，和 `yaku_pref_scale` 取多少无关；后者
 #: 是量级旋钮，实际分值是表值 × 它。当前默认写在下面的说明里。
 FULL_CFG = P.replace(CFG, yaku_pref_scale=1.0) if hasattr(P, "replace") else CFG
@@ -39,10 +39,11 @@ FIELD = {
     "三暗刻": "ankan_triplet", "四暗刻": "suuankou", "国士": "kokushi",
     "大三元": "daisangen", "清老头": "chinroutou", "小四喜": "shousuushii",
     "大四喜": "daisuushii", "字一色": "tsuuiisou", "绿一色": "ryuuiisou",
+    "九莲宝灯": "chuuren",
 }
 
 YAKUMAN = ("国士", "四暗刻", "大三元", "清老头", "小四喜", "大四喜",
-           "字一色", "绿一色")
+           "字一色", "绿一色", "九莲宝灯")
 SASHITE = ("清一色", "混一色")
 
 #: 2026-12-14 逐行核对过代码的进度口径（`yaku_parts` 各段）。
@@ -71,6 +72,7 @@ PROGRESS = {
     "大四喜": "**不接线**——与小四喜档位共线（四风各 ≥2 张 ×1.1）",
     "字一色": "`_grp_points(字牌)/85`，组 ≥4 ×1.8；÷(1+中张成形阻力)；`_drop`",
     "绿一色": "`_grp_points(绿)/85`（234s 顺子 20/组；不乘中张阻力）",
+    "九莲宝灯": "同色 1112345678999：2~8 每种至少一张 +1（共 7）；1/9 第 1/2/3 张权重 1:4:9（累计 1/5/14，两端 28）；÷35；÷(1 + 0.3×门外杂牌张数)；集 ≥6 种",
 }
 
 #: 有名无实的项：`_PROB_HAN` 里有番数，但 `yaku_parts` 不输出该键，
@@ -109,8 +111,8 @@ def _pct(x: float) -> str:
 
 
 def main() -> int:
-    assert len(P._PROB_HAN) == 24, f"_PROB_HAN 不是 24 项: {len(P._PROB_HAN)}"
-    assert len(P.YAKU_KEYS) == 24, f"YAKU_KEYS 不是 24 项: {len(P.YAKU_KEYS)}"
+    assert len(P._PROB_HAN) == 25, f"_PROB_HAN 不是 25 项: {len(P._PROB_HAN)}"
+    assert len(P.YAKU_KEYS) == 25, f"YAKU_KEYS 不是 25 项: {len(P.YAKU_KEYS)}"
     assert set(P._PROB_HAN) == set(P.YAKU_KEYS), "_PROB_HAN 与 YAKU_KEYS 不同集"
     assert CFG.yaku_pph > 0.0, "yaku_pph = 0 时本表不成立（走的是旧字段路线）"
 
@@ -168,7 +170,7 @@ def main() -> int:
         [
             ["曲线", str(n_curve),
              "`_PROB_CURVE`（x 0~1）归一化成 `P(x)/P(满) ∈ [0,1]`", "`_score`"],
-            ["加和进度", str(24 - n_curve),
+            ["加和进度", str(len(P.YAKU_KEYS) - n_curve),
              "`yaku_parts` 那段自己算的 0~1 进度", "`_score_prog`"],
         ]))
     add("")
@@ -179,11 +181,11 @@ def main() -> int:
     add("**x 轴 2026-12-14 晚统一重标成 0~1**：节点 x = 旧分值 ÷ `_PROB_XMAX`"
         "（重标前的末节点；旧分值是 `yaku_pph=0` 时 `yaku_parts` 的 raw，不是番数、"
         "也不是概率）。`_prob_pct` 入口仍收旧分值、先除该分母；只换刻度，`P(x)` 不变。"
-        "断幺 / 平和的起点略负（−0.0433 / −0.0625），三色 0.0250 起，其余 13 条从 0 起。")
+        "断幺 / 平和的起点略负（−0.0433 / −0.0625），三色 0.0250 起，其余从 0 起。")
     add("")
     _n_eq = sum(1 for k in P._PROB_CURVE
                 if abs(P._PROB_XMAX[k] - getattr(CFG, FIELD[k])) < 1e-9)
-    add(f"16 条里 {_n_eq} 条的上界 == 旧字段值（raw = 字段 × 0~1 进度）；另 {n_curve - _n_eq} 条"
+    add(f"{n_curve} 条里 {_n_eq} 条的上界 == 旧字段值（raw = 字段 × 0~1 进度）；另 {n_curve - _n_eq} 条"
         "是复合公式或观测上界，不能按旧字段归一（断幺 x 上界 6.6903 vs `danyao_a` 1.538、"
         "国士 16.2426 vs `kokushi` 20 等）。")
     add("")
@@ -194,7 +196,7 @@ def main() -> int:
          for k in P._PROB_CURVE]))
     add("")
 
-    add("## 满分主表（24 项）")
+    add("## 满分主表（25 项）")
     add("")
     add("按 `YAKU_KEYS` 顺序（= `DiscardOption.yaku_split` 的列序，**线上契约**）。"
         "**表值是公式原值**（`yaku_pref_scale = 1.0`）；当前默认 "
@@ -227,7 +229,7 @@ def main() -> int:
     for label, names in (("役满", YAKUMAN), ("染手", SASHITE), ("常规 + 组合", rest)):
         s = sum(full[k] for k in names)
         grp_rows.append([label, len(names), f"{s:,.2f}", f"{s / total * 100:.2f}%"])
-    grp_rows.append(["合计", 24, f"{total:,.2f}", "100%"])
+    grp_rows.append(["合计", len(P.YAKU_KEYS), f"{total:,.2f}", "100%"])
     out.extend(_table(["分组", "项数", "满分合计", "占比"], grp_rows))
     add("")
     add(f"口径 B 把「役满占比」推到 {sum(full[k] for k in YAKUMAN) / total * 100:.1f}%"
@@ -256,8 +258,8 @@ def main() -> int:
     out.extend(_table(
         ["口径", "项数", "合计"],
         [
-            ["名义（`_PROB_HAN` 全部 24 项）", 24, f"{total:,.2f}"],
-            ["不含大四喜（实际进 `yaku_value` 的）", 23, f"{live_total:,.2f}"],
+            ["名义（`_PROB_HAN` 全部 25 项）", 25, f"{total:,.2f}"],
+            ["不含大四喜（实际进 `yaku_value` 的）", 24, f"{live_total:,.2f}"],
             ["大四喜（有名无实）", 1, f"{dead_total:,.2f}"],
         ]))
     add("")
