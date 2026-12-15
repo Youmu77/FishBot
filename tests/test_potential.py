@@ -923,18 +923,25 @@ def main() -> int:
     near("暗杠 9m = 暗刻 +3.6 → (9+3.6)×0.8=10.08",
          parts("1p 2p 3p 7p 8p 9p 1s 2s 3s 5s", melds=["9m 9m 9m 9m"], n_melds=1,
                struct=_ANK9, yaku_grad=True)["混全带"], 3.5 * (10.08 / 12) ** 2, 1e-9)
-    check("暗杠 2m 不是副露 → 不判死",
+    #: **暗杠是特例：2~8 数牌暗杠一律否决**（用户 2026-12-15 定；不走 ×0.35）。
+    for _rk in ("2m", "3m", "4m", "5m", "6p", "7p", "8s"):
+        check(f"暗杠 {_rk} → 混全带 0（2~8 特例否决）",
+              parts("1p 2p 3p 7p 8p 9p 1s 2s 3s 5s",
+                    melds=[f"{_rk} {_rk} {_rk} {_rk}"], n_melds=1,
+                    struct=[{"kind": "ankan", "tiles": [to_id(_rk)] * 4}],
+                    yaku_grad=True)["混全带"], 0.0)
+    check("暗杠 1m 仍按暗刻计分（不判死）",
           _chanta_new_dead(counts_of([to_id(x) for x in
               "1p 2p 3p 7p 8p 9p 1s 2s 3s 5s".split()]),
-              [{"kind": "ankan", "tiles": [to_id("2m")] * 4}]), False)
-    near("暗杠 2m 走 2/3/7/8 暗刻 ×0.35：9×0.35×0.8=2.52",
-         parts("1p 2p 3p 7p 8p 9p 1s 2s 3s 5s", melds=["2m 2m 2m 2m"], n_melds=1,
-               struct=[{"kind": "ankan", "tiles": [to_id("2m")] * 4}],
-               yaku_grad=True)["混全带"], 3.5 * (2.52 / 12) ** 2, 1e-9)
-    check("暗杠 5m → 4~6 暗刻否决 → 0",
-          parts("1p 2p 3p 7p 8p 9p 1s 2s 3s 5s", melds=["5m 5m 5m 5m"], n_melds=1,
-                struct=[{"kind": "ankan", "tiles": [to_id("5m")] * 4}],
-                yaku_grad=True)["混全带"], 0.0)
+              [{"kind": "ankan", "tiles": [to_id("1m")] * 4}]), False)
+    check("字牌暗杠不判死（按役牌/客风暗刻计）",
+          _chanta_new_dead(counts_of([to_id(x) for x in
+              "1p 2p 3p 7p 8p 9p 1s 2s 3s 5s".split()]),
+              [{"kind": "ankan", "tiles": [to_id("E")] * 4}]), False)
+    near("暗杠 E（役牌暗刻 +3.0）：(9+3.0)×0.8=9.6",
+         parts("1p 2p 3p 7p 8p 9p 1s 2s 3s 5s", melds=["E E E E"], n_melds=1,
+               struct=[{"kind": "ankan", "tiles": [to_id("E")] * 4}],
+               yaku_grad=True)["混全带"], 3.5 * (9.6 / 12) ** 2, 1e-9)
     #: 1111m 取 111+单张（完整面子优先），不把第 3 张当对子；没有幺九对子 ×0.8。
     near("1111m 按 111+单张，不额外算对子 → 14.4×0.8=11.52",
          parts("1m 1m 1m 1m 9m 9m 9m 1p 1p 1p 9p 9p 9p", yaku_grad=True)["混全带"],

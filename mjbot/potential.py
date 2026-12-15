@@ -1598,11 +1598,12 @@ def _chanta_new_dead(counts, melds=None) -> bool:
     """新算法的否决项：命中任一条，混全带 / 纯全带总分直接 0。
 
     - **存在不包含幺九牌的副露**：吃 / 碰 / 大明杠 / 加杠（`kind != ankan`）
-      的牌里没有任何 `YAOCHU`。暗杠不算副露，它是暗刻，走手牌刻子那套计分；
-      暗杠 4~6 仍被「4~6 暗刻」否决。
+      的牌里没有任何 `YAOCHU`。暗杠不算副露，但下一条是它的特例。
+    - **暗杠是特例：2~8 数牌暗杠一律否决**（用户 2026-12-15 定）。1/9 与字牌
+      暗杠仍按暗刻正常计分；2/3/7/8 暗杠也不走「暗刻 ×0.35」，直接判死。
     - **手牌中存在 345 / 456 / 567 顺子**：同花色连续三张同时存在即判死，
       不看拆法（哪怕拆成搭子也绕不过去）。
-    - **手牌中存在 4~6 的暗刻**（含暗杠）：`counts[t] >= 3`。
+    - **手牌中存在 4~6 的暗刻**：`counts[t] >= 3`（手牌刻子；暗杠由上面特例管）。
     """
     for m in melds or ():
         if m.get("kind") == "ankan":
@@ -1620,7 +1621,7 @@ def _chanta_new_dead(counts, melds=None) -> bool:
     for m in melds or ():
         if m.get("kind") == "ankan" and m.get("tiles"):
             t0 = m["tiles"][0]
-            if t0 < 27 and 3 <= t0 % 9 <= 5:
+            if t0 < 27 and 1 <= t0 % 9 <= 7:      # 暗杠特例：2~8 一律否决
                 return True
     return False
 
@@ -1773,10 +1774,8 @@ def _chanta_new_total(counts, melds, seat_wind: int, round_wind: int,
                 r = t0 % 9
                 if r in (0, 8):
                     base += _CHANTA_TRIP_YAO_ANKOU
-                elif r in (3, 4, 5):
+                else:                   # 2~8 暗杠：特例一律否决（dead 已拦，这里兜底）
                     return 0.0
-                else:                   # 2/3/7/8 暗刻 → ×0.35
-                    n35 += 1
             elif _is_yakuhai(t0):
                 base += _CHANTA_YAKUHAI_ANKOU
             else:
@@ -2134,10 +2133,10 @@ def _whole_yaku_blocked(name, counts, meld_tiles, melds) -> bool:
     if name in ("混全带", "纯全带"):
         for m in (melds or []):
             if m.get("kind") == "ankan":
-                #: 暗杠不是副露，按暗刻算（2026-12-15 新算法口径）：4~6 暗杠才死，
-                #: 2/3/7/8 暗杠留给 ×0.35 的暗刻惩罚，不在这里判死。
+                #: 暗杠不是副露，但 2~8 数牌暗杠是特例：一律否决（用户 2026-12-15 定）；
+                #: 1/9 与字牌暗杠仍按暗刻正常计分。
                 _t0 = (m.get("tiles") or (None,))[0]
-                if _t0 is not None and _t0 < _Z and 3 <= _t0 % 9 <= 5:
+                if _t0 is not None and _t0 < _Z and 1 <= _t0 % 9 <= 7:
                     return True
                 continue
             if not any(t in YAOCHU for t in m.get("tiles", ())):
