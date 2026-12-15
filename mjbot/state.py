@@ -54,6 +54,12 @@ class GameState:
         #: 一张岭上牌，同时多一个 `tsumo` 事件，两边自然抵平。
         self.n_tsumo: int = 0
 
+        #: 每家**已打出的张数**（含被吃碰杠拿走的）——「打了几张牌」的计数。
+        #: `river` 会被鸣牌拿走少牌，不能用它当计数。2026-12-16 起给危险度的
+        #: z = n_suji_passed + TURN_WEIGHT × 巡目 当巡目用；扫描口径同 `n_disc[a]`。
+        #: 每局 `start_kyoku` 清零；`_on_dahai` 里 +1。
+        self.n_dahai: list[int] = [0] * 4
+
         #: 这一局谁已经交过立直棒了。`reach` 被桥改写成 `reach_accepted` 之后，
         #: 引擎还会再发一条真的，靠这排标志挡住重复记账。每局重置。
         self._reach_paid: list[bool] = [False] * 4
@@ -301,6 +307,7 @@ class GameState:
         self.riichi_waits = None
         self.turn = 0
         self.red_seen = set()
+        self.n_dahai = [0] * 4
         self.furiten_riichi = False
         self.furiten_turn = False
         self.same_turn = []
@@ -352,6 +359,7 @@ class GameState:
             #: 打出的赤也算「露过面」——见 `red_seen`。
             self.red_seen.add(tile)
         actor = ev["actor"]
+        self.n_dahai[actor] += 1
         #: 立直宣言牌：`reach` 之后该家的第一张打牌。**先清再判**——它只对紧接
         #: 着的那一张有意义，别的家打牌也不该让它留着。
         self.riichi_decl_actor = None

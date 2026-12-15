@@ -283,37 +283,6 @@ def test_suji_groups():
     check("立直者自己的牌河仍是空的", len(o3.river), 0)
 
 
-def test_danger_table():
-    """危险度查表：牌种 × 筋状态 × 已通过筋组数。"""
-    print("\n【危险度查表，锚点「中张无筋 @7.1 组 = 1.00」】")
-    from mjbot.danger import HALF_SUJI, NO_SUJI, ONE_SUJI, danger_of
-
-    check("中张无筋 @7.1 = 1.00（锚点）", round(danger_of(5, NO_SUJI, 7.1), 2), 1.00)
-    check("中张无筋 @3 = 0.66", round(danger_of(5, NO_SUJI, 3), 2), 0.66)
-    check("中张无筋 @12 = 1.79", round(danger_of(5, NO_SUJI, 12), 2), 1.79)
-    check("幺九比中张安全", danger_of(1, NO_SUJI, 7.1) < danger_of(5, NO_SUJI, 7.1), True)
-    check("字牌最安全", danger_of(11, NO_SUJI, 7.1) < danger_of(1, NO_SUJI, 7.1), True)
-    check("一筋比无筋安全", danger_of(5, ONE_SUJI, 7.1) < danger_of(5, NO_SUJI, 7.1), True)
-    check("半筋夹在一筋和无筋之间",
-          danger_of(5, ONE_SUJI, 7.1) < danger_of(5, HALF_SUJI, 7.1)
-          < danger_of(5, NO_SUJI, 7.1), True)
-    check("中巡比早巡危险", danger_of(5, NO_SUJI, 12) > danger_of(5, NO_SUJI, 3), True)
-    check("一筋里中张比三七安全（边张坎张听得少）",
-          danger_of(5, ONE_SUJI, 12) < danger_of(3, ONE_SUJI, 12), True)
-    check("无筋 18 组封顶——那时不存在无筋牌",
-          danger_of(5, NO_SUJI, 18), danger_of(5, NO_SUJI, 12))
-
-    print("  ——端到端：现物 0、别家的无筋牌 > 0——")
-    s = fresh(["1m", "2m", "3m", "4p", "5p", "6p", "7s", "8s", "9s",
-               "5m", "5m", "7s", "E"])
-    s.apply({"type": "tsumo", "actor": 1, "pai": "4m"})
-    s.apply({"type": "dahai", "actor": 1, "pai": "4m", "tsumogiri": True})
-    o = extract(s).opps[0]
-    check("他打过的 4m → 0", o.danger(3), 0.0)
-    check("没见过的 5m → 正数", o.danger(4) > 0, True)
-    check("一个筋组都没通过时按早巡算", o.n_suji_passed, 2)
-
-
 def test_dora_and_table():
     print("\n【宝牌和场况】")
     s = fresh(["2p", "2p", "3m", "4m", "5m",

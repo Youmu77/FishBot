@@ -1,17 +1,19 @@
-"""危险度查表的量纲和顺序。**这些断言是钉住量纲的，不是钉住数值的。**
+"""危险度查表的量纲、筋状态、字牌分档与 OppView 接线。
 
-数值会随统计标定改（`danger.CURVES`），所以这里只钉三件事：
-锚点在哪、谁比谁危险、`n` 变大时往哪边走。改数据不该让这些挂。
+数值来自 `danger.CURVES` / `HONOR`（2026-12-16 全量拟合）；这里钉的是操作口径：
+1.0 还是 12.8% 的锚、CAP 2.0、半筋外侧比内侧危险、字牌按 (kind, m, n)、
+z = n_suji_passed + 0.3 × 已打牌数。改表不该让这些挂。
 """
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mjbot.danger import (HALF_SUJI, NO_SUJI, ONE_SUJI, NORM, danger_of,
-                          raw)
+from mjbot.danger import (CAP, HALF5, HALF_IN, HALF_OUT, NO_SUJI, NORM,
+                          ONE_SUJI, TURN_WEIGHT, danger_of, honor_danger, raw)
 from mjbot.feat import extract
 from mjbot.state import GameState
 
@@ -28,35 +30,64 @@ def main() -> int:
             fail += 1
             print(f"  FAIL {label}\n         得到 {got!r}\n         期望 {want!r}")
 
-    print("【量纲：中张无筋 @ 7.1 组 = 1.00】")
-    check("锚点", round(danger_of(5, NO_SUJI, 7.1), 2), 1.00)
-    check("锚点的原始值 = NORM", raw(5, NO_SUJI, 7.1), NORM)
+    print("【量纲：1.0 ↔ 12.8%，CAP = 2.0】")
+    check("z=10 的 5 无筋 ≈ 1.00", round(danger_of(5, NO_SUJI, 10), 2), 1.01)
+    check("danger_of = min(CAP, raw/NORM)",
+          round(danger_of(5, NO_SUJI, 10), 3),
+          round(min(CAP, raw(5, NO_SUJI, 10) / NORM), 3))
+    check("CAP 还是 2.0", CAP, 2.0)
+    check("最高格被封顶到 CAP（4 无筋 z=20）", danger_of(4, NO_SUJI, 20), CAP)
+    check("没有曲线超过 CAP",
+          max(danger_of(k, s, z) for (k, s), pts in __import__("mjbot.danger", fromlist=["CURVES"]).CURVES.items() for z, _ in pts),
+          CAP)
 
     print("\n【牌种顺序】")
     check("中张比幺九危险",
-          danger_of(5, NO_SUJI, 7.1) > danger_of(1, NO_SUJI, 7.1), True)
-    check("字牌比幺九安全",
-          danger_of(11, NO_SUJI, 7.1) < danger_of(1, NO_SUJI, 7.1), True)
-    check("四六比五不低（实测数据如此）",
-          danger_of(4, NO_SUJI, 7.1) >= danger_of(5, NO_SUJI, 7.1), True)
+          danger_of(5, NO_SUJI, 10) > danger_of(1, NO_SUJI, 10), True)
 
-    print("\n【筋状态：一筋 < 半筋 < 无筋】")
-    a = danger_of(5, ONE_SUJI, 7.1)
-    b = danger_of(5, HALF_SUJI, 7.1)
-    c = danger_of(5, NO_SUJI, 7.1)
+    print("\n【筋状态：一筋 < 半筋5 < 无筋】")
+    a = danger_of(5, ONE_SUJI, 10)
+    b = danger_of(5, HALF5, 10)
+    c = danger_of(5, NO_SUJI, 10)
     check("一筋 < 半筋", a < b, True)
     check("半筋 < 无筋", b < c, True)
-    check("一筋表里 4~6 比 3、7 安全（边张坎张只能等 3/7 那侧）",
+    check("一筋表里 5 比 3 安全（边张坎张只能等 3/7 那侧）",
           danger_of(5, ONE_SUJI, 12) < danger_of(3, ONE_SUJI, 12), True)
+    check("4 半筋：外侧通过 > 内侧通过",
+          danger_of(4, HALF_OUT, 10) > danger_of(4, HALF_IN, 10), True)
+    check("6 半筋：外侧通过 > 内侧通过",
+          danger_of(6, HALF_OUT, 10) > danger_of(6, HALF_IN, 10), True)
 
-    print("\n【n 变大 → 无筋牌更危险】")
-    check("3 < 7.1 < 12",
-          danger_of(5, NO_SUJI, 3) < danger_of(5, NO_SUJI, 7.1)
-          < danger_of(5, NO_SUJI, 12), True)
-    check("无筋曲线 12 组以上封顶（18 组时不存在无筋牌）",
-          raw(5, NO_SUJI, 18), raw(5, NO_SUJI, 12))
+    print("\n【z = n_suji_passed + 0.3 × 巡目：单调、连续、两端封顶】")
+    check("z 3 < 7 < 12 < 18 < 19",
+          danger_of(5, NO_SUJI, 3) < danger_of(5, NO_SUJI, 7)
+          < danger_of(5, NO_SUJI, 12) < danger_of(5, NO_SUJI, 18)
+          < danger_of(5, NO_SUJI, 19), True)
+    check("z 是连续的（10.5 在 10 和 11 中间）",
+          round(danger_of(5, NO_SUJI, 10.5), 6),
+          round((danger_of(5, NO_SUJI, 10) + danger_of(5, NO_SUJI, 11)) / 2, 6))
+    check("z 小于首格 → 取首格的值",
+          danger_of(5, NO_SUJI, -3), danger_of(5, NO_SUJI, 0))
+    check("z 大于末格 → 取末格的值",
+          danger_of(5, NO_SUJI, 99), danger_of(5, NO_SUJI, 20))
+    check("TURN_WEIGHT 是 0.3", TURN_WEIGHT, 0.3)
 
-    print("\n【OppView.danger】")
+    print("\n【字牌：kind 11~15 × m 已出现枚（含自己手牌）× n 自己手牌枚】")
+    check("客风 m1n1 < 场风 m1n1 < 自风 m1n1",
+          honor_danger(11, 1, 1) < honor_danger(13, 1, 1) < honor_danger(12, 1, 1),
+          True)
+    check("m=2 时 n=2 比 n=1 危险（同一张牌自己手里拿得越多越警惕）",
+          honor_danger(15, 2, 2) > honor_danger(15, 2, 1), True)
+    check("可见枚越多越安全：m1 > m2 > m3 > m4",
+          honor_danger(15, 1, 1) > honor_danger(15, 2, 1)
+          > honor_danger(15, 3, 1) > honor_danger(15, 4, 1), True)
+    check("三元 m1n1 ≈ 0.65", round(honor_danger(15, 1, 1), 2), 0.65)
+    check("m=4 实测 0", honor_danger(15, 4, 1), 0.0)
+    check("所有字牌格都不超过 CAP",
+          max(honor_danger(k, m, n) for k in (11, 12, 13, 14, 15)
+              for m in range(1, 5) for n in range(1, m + 1)) <= CAP, True)
+
+    print("\n【OppView.danger：风位 / 可见数 / n_dahai 都接进来了】")
     s = GameState()
     s.apply({"type": "start_game", "id": 0})
     s.apply({
@@ -72,6 +103,44 @@ def main() -> int:
     check("打过的那张 = 0", o.danger(3), 0.0)
     check("1m 成了筋，比无筋的 2m 安全", o.danger(0) < o.danger(1), True)
     check("现物比任何筋都安全", o.danger(3) < o.danger(0), True)
+    check("对手 seat_wind = 南（28）", o.seat_wind, 28)
+    check("round_wind = 东（27）", o.round_wind, 27)
+    check("seen 里 4m 有 1 张可见", o.seen[3], 1)
+    check("见到的 1p 宝牌指示牌也进了 seen", o.seen[9], 1)
+    check("n_dahai 是自己已打出的张数（此时 0）", o.n_dahai, 0)
+    check("数字牌 z = n_suji_passed + 0.3×n_dahai",
+          o.danger(4),
+          danger_of(5, NO_SUJI, o.n_suji_passed + TURN_WEIGHT * o.n_dahai))
+
+    s.n_dahai[0] = 10
+    o10 = extract(s).opps[0]
+    check("n_dahai 变大 → z 上移 → 更危险",
+          o10.danger(4) > o.danger(4), True)
+    check("turn 的权重确实是 0.3（z=2+3=5）",
+          round(o10.danger(4), 6),
+          round(danger_of(5, NO_SUJI, o.n_suji_passed + 3.0), 6))
+
+    print("  ——字牌走 kind/m/n——")
+    base = replace(o, safe=frozenset(), suji_passed=frozenset(), n_dahai=0,
+                   seat_wind=28, round_wind=27)
+    own = [0] * 34; own[28] = 1                     # 自己 1 张南
+    seen = [0] * 34                                 # 公开 0 张南 → m=1,n=1
+    h1 = replace(base, own=tuple(own), seen=tuple(seen))
+    check("自风 m1n1 = honor_danger(12,1,1)",
+          round(h1.danger(28), 6), round(honor_danger(12, 1, 1), 6))
+    seen2 = list(seen); seen2[28] = 1              # 公开 1 + 自己 1 → m=2,n=1
+    h2 = replace(base, own=tuple(own), seen=tuple(seen2))
+    check("m 从 1 到 2（n=1）更安全", h2.danger(28) < h1.danger(28), True)
+    own2 = list(own); own2[28] = 2; seen3 = list(seen); seen3[28] = 0  # m=2,n=2
+    h3 = replace(base, own=tuple(own2), seen=tuple(seen3))
+    check("m=2 时 n=2 比 n=1 危险", h3.danger(28) > h2.danger(28), True)
+    # 换 seat_wind 从 28（南）到 27（东）：南从自风变成客风
+    h4 = replace(h1, seat_wind=27)
+    check("风位一换，字牌 kind 跟着换（南：自风 → 客风）",
+          h4.danger(28) == honor_danger(11, 1, 1), True)
+    own_e = [0] * 34; own_e[27] = 1               # 自己 1 张东，座位/场风都是东 → 连风
+    h5 = replace(h4, own=tuple(own_e), seen=tuple([0] * 34))
+    check("连风走 kind 14", h5.danger(27) == honor_danger(14, 1, 1), True)
 
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     return 0 if fail == 0 else 1

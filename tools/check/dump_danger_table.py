@@ -1,11 +1,9 @@
-"""把 `mjbot/danger.py` 里的危险度曲线导成表。
+"""把 `mjbot/danger.py` 里的危险度表导成 `危险度因子表.md`。
 
     python tools/check/dump_danger_table.py
 
-输出 `危险度因子表.md`（项目根目录）。表里是**原始值**（实测统计口径），
-归一化值 = 原始值 ÷ `danger.NORM`（1.28），让「中张无筋 @ 7.1 组 = 1.00」。
-
-改 `danger.py` 的 `CURVES` 之后重跑，表跟着变。
+表里是**原始值**（实测概率 × 10）。归一化值 = min(2.0, 原始值 ÷ NORM)。
+改 `CURVES` / `HONOR` 之后重跑，表跟着变。
 """
 from __future__ import annotations
 
@@ -15,24 +13,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from mjbot.danger import (CURVES, HALF_SUJI, NORM, NO_SUJI, ONE_SUJI,
-                          danger_of, raw)
+from mjbot.danger import (CAP, CURVES, HALF5, HALF_IN, HALF_OUT, HONOR,
+                          NO_SUJI, ONE_SUJI, TURN_WEIGHT, danger_of,
+                          honor_danger, raw)
 from mjbot.rule import KIND_NAMES
 
-#: 铺开哪几个位置。7.1 是基准位，单独标出来。
-COLS = (0, 3, 6, 7.1, 9, 12, 15, 18)
-
-GROUPS = (
-    ("一、无筋牌", NO_SUJI, (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15)),
-    ("二、一筋（组全通过）", ONE_SUJI, (1, 2, 3, 4, 5, 6, 7, 8, 9)),
-    ("三、半筋（两组只过一组）", HALF_SUJI, (4, 5, 6)),
-)
+COLS = (0, 3, 6, 9, 12, 15, 18, 20)
 
 
-def _header() -> list[str]:
-    cells = ["0 组", "3 组", "6 组", "**7.1**", "9 组", "12 组", "15 组", "18 组"]
-    return ["| 牌种 | " + " | ".join(cells) + " |",
-            "|---|" + "---|" * len(COLS)]
+def _row(label, cells):
+    return "| " + label + " | " + " | ".join(cells) + " |"
 
 
 def main() -> int:
@@ -41,75 +31,103 @@ def main() -> int:
 
     add("# 危险度因子表")
     add("")
-    add("由 `tools/check/dump_danger_table.py` 从 `mjbot/danger.py` 生成。改")
-    add("`CURVES` 后重跑，表跟着变。")
+    add("由 `tools/check/dump_danger_table.py` 从 `mjbot/danger.py` 生成。改 "
+        "`CURVES` / `HONOR` 后重跑，表跟着变。")
     add("")
-    add("**表里是原始统计值。** 归一化值 = 原始 ÷ "
-        f"{NORM}，锚点是「中张（五）无筋 @ 7.1 组 = 1.00」。")
+    add("**表里是原始值**（实测放铳率 × 10，1.28 ↔ 12.8%）。")
+    add(f"归一化值 = min({CAP:g}, 原始值 ÷ 1.28)。")
     add("")
-    add("`n` 是**对手已通过筋组数**，不是巡目。两者同向，只用这一个。")
+    add("## 数字牌：`z` 曲线")
     add("")
-    add("`7.1` 那一列是基准位（统计数据整体均值落在这里），不是插值凑的。")
+    add(f"`z = n_suji_passed + {TURN_WEIGHT} × 巡目`（巡目 = 打牌者已打出的张数）。")
+    add("`n_suji_passed` 是对这家已通过的筋组数；0.3 是全量二项 logistic 的剖面似然最优。")
+    add("表按整数 z 排；表外两端取端值（不外推），z 连续时线性插值。")
+    add("")
+    add("状态：NO_SUJI 无筋；ONE_SUJI 一筋（这张牌的筋组全过）；")
+    add("HALF_OUT 半筋·外侧通过（4 的 1-4 通过 / 6 的 6-9 通过）；")
+    add("HALF_IN 半筋·内侧通过（4 的 4-7 通过 / 6 的 3-6 通过）；")
+    add("HALF5 5 的半筋（2-5 或 5-8 通过——全量无差，合并）。")
     add("")
 
-    for title, state, kinds in GROUPS:
-        add(f"## {title}")
+    for title, state in (("一、无筋", NO_SUJI), ("二、一筋（组全通过）", ONE_SUJI)):
+        add(f"### {title}")
         add("")
-        lines.extend(_header())
-        for k in kinds:
-            if (k, state) not in CURVES:
-                continue
-            cells = " | ".join(f"{raw(k, state, n):.2f}" for n in COLS)
-            add(f"| {KIND_NAMES[k]} | {cells} |")
-        add("")
-        if state == ONE_SUJI:
-            add("只有 3 组和 12 组两处是实测，中间段是这两点之间线性插值。")
-            add("")
-            add("**4~6 比 3、7 更安全**（0.20 对 0.52）不是填错：边张和坎张听牌")
-            add("只可能等 3/7 那一侧，中张的筋反而更硬。")
-        elif state == HALF_SUJI:
-            add("只有 4、5、6 谈得上「过一半」——只有落在两组里的数字才有两组可过。")
-            add("这四行（3/6/9/12 组）都是实测。")
+        add("| 牌种 | " + " | ".join(f"z={z:g}" for z in COLS) + " |")
+        add("|---|" + "---|" * len(COLS))
+        for k in range(1, 10):
+            add(_row(KIND_NAMES[k], [f"{raw(k, state, z):.2f}" for z in COLS]))
         add("")
 
-    add("## 四、段外怎么处理")
+    add("### 三、半筋")
     add("")
-    add("| 位置 | 做法 | 理由 |")
-    add("|---|---|---|")
-    add("| n < 3 | 按 3→7.1 段斜率外推，贴 0 为止 | 早巡样本少 |")
-    add("| n > 12 | 按末段斜率线性延伸 | 压到 12 组以上多数要多家对攻，"
-        "那种局面作为非对攻方一般不会再打危险牌 |")
-    add("| 无筋、n ≥ 18 | 外推值没人用 | **18 组时不存在无筋牌**：三门全被压过"
-        "一遍，任何牌至少一筋 |")
+    add("| 牌 | 状态 | " + " | ".join(f"z={z:g}" for z in COLS) + " |")
+    add("|---|---|" + "---|" * len(COLS))
+    half_rows = (("四", "外侧通过（1-4）", 4, HALF_OUT),
+                 ("四", "内侧通过（4-7）", 4, HALF_IN),
+                 ("六", "外侧通过（6-9）", 6, HALF_OUT),
+                 ("六", "内侧通过（3-6）", 6, HALF_IN),
+                 ("五", "半筋（2-5/5-8 合并）", 5, HALF5))
+    for nm, label, k, st in half_rows:
+        add(_row(nm + " " + label, [f"{raw(k, st, z):.2f}" for z in COLS]))
     add("")
-    add("## 五、这张表**没有**包含的")
+    add("4/6 外侧通过（别人打过 1 / 9）比内侧通过更危险——全量 4 外 9.46% vs 内 8.31%、")
+    add("6 外 9.45% vs 内 8.58%。5 两侧全量 9.07% vs 9.13%，无差，合成 HALF5。")
     add("")
-    add("- **巡目**。和筋组数同向，加进来就是重复罚。")
-    add("- **壁**。这张牌还剩几张活牌会显著改危险度，但那是逐牌的，"
-        "摊不进这张表。")
-    add("- **字牌分档**。`OppView` 拿不到风位，字牌统一走客风那条曲线"
-        "（四档原本是 0.40 / 0.46 / 0.52 / 0.46，差别不大）。")
+
+    add("## 四、字牌：kind × m × n（原始值）")
     add("")
-    add("## 六、归一化后的量纲（给 `danger_cap` 用）")
+    add("`m` = 已出现枚（`all_seen()` 的可见数 + 自己手牌），`n` = 自己手牌里的枚数。")
+    add("字牌没有筋，**不进 z**。kind 11 客风 / 12 自风 / 13 场风 / 14 连风 / 15 三元。")
+    add("")
+    add("| 牌种 | m1n1 | m2n1 | m2n2 | m3n1 | m3n2 | m3n3 | m4n1 | m4n2 | m4n3 | m4n4 |")
+    add("|---|---|---|---|---|---|---|---|---|---|---|")
+    for k in (11, 12, 13, 14, 15):
+        cells = [f"{HONOR.get((k, m, n), 0.0):g}" for m in range(1, 5) for n in range(1, m + 1)]
+        add(_row(KIND_NAMES[k], cells))
+    add("")
+    add("m=4 的格实测就是 0（全见，别人手里不可能再有）。m 越多越安全；")
+    add("同一 m 下 n 越大越危险（m=2：n=1 2.19% → n=2 4.81%）。")
+    add("")
+
+    add("## 五、归一化后的量纲（给 `danger_cap` 用）")
     add("")
     add("| 情形 | 归一化值 |")
     add("|---|---|")
-    for label, k, state, n in (
-        ("中张无筋 @ 7.1 组", 5, NO_SUJI, 7.1),
-        ("中张无筋 @ 3 组", 5, NO_SUJI, 3),
-        ("中张无筋 @ 12 组", 5, NO_SUJI, 12),
-        ("幺九无筋 @ 7.1 组", 1, NO_SUJI, 7.1),
-        ("字牌 @ 7.1 组", 11, NO_SUJI, 7.1),
-        ("中张一筋 @ 7.1 组", 5, ONE_SUJI, 7.1),
-        ("中张半筋 @ 7.1 组", 5, HALF_SUJI, 7.1),
-        ("中张无筋 @ 12 组（差不多是最坏）", 5, NO_SUJI, 12),
+    for label, k, st, z in (
+        ("5 无筋 @ z=10（≈ 1.0 锚）", 5, NO_SUJI, 10),
+        ("5 无筋 @ z=3", 5, NO_SUJI, 3),
+        ("5 无筋 @ z=12", 5, NO_SUJI, 12),
+        ("5 无筋 @ z=18", 5, NO_SUJI, 18),
+        ("5 无筋 @ z=19（到 2.0 上限）", 5, NO_SUJI, 19),
+        ("5 一筋 @ z=10", 5, ONE_SUJI, 10),
+        ("5 半筋 @ z=10", 5, HALF5, 10),
+        ("4 半筋·外 @ z=10", 4, HALF_OUT, 10),
+        ("4 半筋·内 @ z=10", 4, HALF_IN, 10),
+        ("4 无筋 @ z=20（封顶）", 4, NO_SUJI, 20),
     ):
-        add(f"| {label} | {danger_of(k, state, n):.2f} |")
+        add(f"| {label} | {danger_of(k, st, z):.2f} |")
     add("")
-    add("所以 `danger_cap=2.0` 仍然是「不限」——最坏的格子到不了 2.0。")
+    add("| 字牌 | 归一化值 |")
+    add("|---|---|")
+    for label, k, m, n in (("客风 m1n1", 11, 1, 1), ("自风 m1n1", 12, 1, 1),
+                          ("场风 m1n1", 13, 1, 1), ("连风 m1n1", 14, 1, 1),
+                          ("三元 m1n1", 15, 1, 1), ("三元 m2n1", 15, 2, 1),
+                          ("三元 m2n2", 15, 2, 2), ("三元 m3n3", 15, 3, 3),
+                          ("三元 m4n1", 15, 4, 1)):
+        add(f"| {label} | {honor_danger(k, m, n):.2f} |")
+    add("")
+    add("**CAP = 2.0 沿用旧 cap**：≥25.6% 的格全部按 2.0（扣分上限 2.0×1.773=3.55）。")
+    add("未封顶的最高格是 4 无筋 z=20（31.1% → 2.43）；被切掉的尾巴很少（候选的 ~0.1%）。")
+    add("")
+    add("## 六、这张表**没有**包含的")
+    add("")
+    add("- **壁（剩余枚数）**：逐牌的事实，摊不进这张表。")
+    add("- **字牌的 z/巡目**：字牌只按 kind×m×n；数牌才带 z。")
+    add("- **对方打点/役种**、**读牌**：都不在 `danger()` 里。")
+    add("")
 
     out = ROOT / "危险度因子表.md"
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
     print(f"写了 {out}（{len(lines)} 行）")
     return 0
 

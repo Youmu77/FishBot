@@ -43,8 +43,10 @@ from dataclasses import dataclass
 
 from . import value
 from . import winrate
-from .danger import (HALF_SUJI as _HALF_SUJI, NO_SUJI as _NO_SUJI,
-                     ONE_SUJI as _ONE_SUJI, danger_of)
+from .danger import (HALF5 as _HALF5, HALF_IN as _HALF_IN,
+                     HALF_OUT as _HALF_OUT, NO_SUJI as _NO_SUJI,
+                     ONE_SUJI as _ONE_SUJI, TURN_WEIGHT, danger_of,
+                     honor_danger)
 from .planner import rank_of as _rank_of
 from .potential import (YAKU_KEYS, current as _potential_current,
                          dora_types, yaku_parts)
@@ -159,6 +161,18 @@ class OppView:
     #: 通过组数越多，说明牌河把三门的形状压得越窄，剩下没通过的组越可疑。
     suji_passed: frozenset[tuple[int, int]] = frozenset()
 
+    #: 这一家的自风 / 场风（牌 id 27~30）；字牌 `tile_kind` 分 11~15 档要它。
+    seat_wind: int | None = None
+    round_wind: int | None = None
+
+    #: 34 维「全场可见张数」（`GameState.all_seen()`，不含自己手牌）与
+    #: 自己手牌张数。字牌危险度按 (m = seen + own, n = own) 查 `danger.HONOR`。
+    seen: tuple[int, ...] = ()
+    own: tuple[int, ...] = ()
+
+    #: 打牌者（自己）已打出的张数。危险度的 z = n_suji_passed + 0.3 × 这个数。
+    n_dahai: int = 0
+
     #: 他家副露 / 暗杠里的**宝牌张数**（2026-12-09）。
     #:
     #: 这是唯一能直接读出「他这手有多大」的公开信号：宝牌全在他副露里，那手
@@ -202,34 +216,40 @@ class OppView:
         return False
 
     def danger(self, tile: int) -> float:
-        """这张牌对这位对手的危险度。**查表，归一化到「中张无筋 @ 7.1 组 = 1.0」。**
+        """这张牌对这位对手的危险度（归一化，1.0 ↔ 12.8% 放铳率）。
 
-        查表的两个下标是**牌种**和**筋状态**，位置参数是这位对手的
-        `n_suji_passed`（不是巡目——两者同向，只用这一个）。
+        数字牌：`danger.CURVES[(牌种, 筋状态)]`，位置参数
+        `z = n_suji_passed + TURN_WEIGHT × n_dahai`。筋状态有无筋、一筋、
+        半筋·外侧通过（4 的 1-4 / 6 的 6-9）、半筋·内侧通过、半筋 5（合并）。
+        字牌：`danger.HONOR[(tile_kind(自风, 场风), m, n)]`，其中
+        m = 已出现枚（`seen` + 自己手牌 `own`）、n = 自己手牌枚数；不进 z。
 
-            0                      现物、或他立直后别人打过的（後物）
-            字牌                   只有「无筋」一条曲线（字牌本来就没有筋）
-            一筋 / 半筋 / 无筋      见 `danger.CURVES`
-
-        以前只有 0.0/1.0/2.0 三档（现物/筋/都没有），分不出「1m 无筋」和
-        「5m 无筋」——这两张的实际放铳率差一倍多。
-
-        字牌统一走客风那条曲线：`OppView` 拿不到风位，而且四档字牌在原表里
-        差得不多（0.40 / 0.46 / 0.52 / 0.46）。要分得清得把风位传进来。
+        现物、或他立直后别人打过的（後物）→ 0。
         """
         if tile in self.safe:
             return 0.0
-        kind = tile_kind(tile)
+        if tile >= Z_START:
+            kind = tile_kind(tile, self.seat_wind, self.round_wind)
+            n = self.own[tile] if len(self.own) > tile else 0
+            m = n + (self.seen[tile] if len(self.seen) > tile else 0)
+            return honor_danger(kind, m, n)
+        kind = tile % 9 + 1
         n_all, n_pass = self.suji_of(tile)
-        if n_all == 0:
-            state = _NO_SUJI
-        elif n_pass == n_all:
+        if n_pass == n_all:
             state = _ONE_SUJI
-        elif n_pass:
-            state = _HALF_SUJI
-        else:
+        elif n_pass == 0:
             state = _NO_SUJI
-        return danger_of(kind, state, self.n_suji_passed)
+        else:
+            r = tile % 9 + 1
+            low = next(g[1] for g in suji_groups_of(tile) if g in self.suji_passed)
+            if r == 4:
+                state = _HALF_OUT if low == 1 else _HALF_IN
+            elif r == 6:
+                state = _HALF_OUT if low == 6 else _HALF_IN
+            else:
+                state = _HALF5
+        return danger_of(kind, state,
+                         self.n_suji_passed + TURN_WEIGHT * self.n_dahai)
 
 
 @dataclass
@@ -578,6 +598,11 @@ def _opp_view(state, seat: int) -> OppView:
         suji_passed=passed_suji(safe),
         dora_in_melds=sum(1 for m in melds for t in m["tiles"] if t in dora),
         dora_in_river=sum(1 for t in river if t in dora),
+        seat_wind=state.seat_wind(seat),
+        round_wind=state.round_wind(),
+        seen=tuple(counts_of(state.all_seen())),
+        own=tuple(counts_of(state.hand)),
+        n_dahai=getattr(state, "n_dahai", (0, 0, 0, 0))[state.me or 0],
     )
 
 

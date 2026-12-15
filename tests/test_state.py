@@ -175,6 +175,21 @@ def main() -> int:
     check("自己的宣言牌也记下来", s.riichi_decl_actor, 0)
     check("打完之后 pending 关掉", s.riichi_pending, False)
 
+    print("\n== 已打出的张数（危险度 z 的巡目） ==")
+    s = fresh(BASE)
+    s.apply({"type": "tsumo", "actor": 1, "pai": "9p"})
+    s.apply({"type": "dahai", "actor": 1, "pai": "9p", "tsumogiri": True})
+    check("dahai 后该家 +1", s.n_dahai, [0, 1, 0, 0])
+    s.apply({"type": "dahai", "actor": 0, "pai": "1m", "tsumogiri": True})
+    s.apply({"type": "pon", "actor": 1, "target": 0, "pai": "1m",
+             "consumed": ["1m", "1m"]})
+    check("被碰走的打牌也算（river 少牌不影响）", s.n_dahai[0], 1)
+    s.apply({"type": "start_kyoku", "bakaze": "S", "kyoku": 1, "honba": 0,
+             "kyotaku": 0, "oya": 1, "dora_marker": "1p",
+             "scores": [25000] * 4,
+             "tehais": [BASE] + [["?"] * 13 for _ in range(3)]})
+    check("下一局清零", s.n_dahai, [0, 0, 0, 0])
+
     print(f"\n{ok} 通过，{fail} 失败")
     return 1 if fail else 0
 
