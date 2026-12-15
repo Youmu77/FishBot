@@ -2285,57 +2285,60 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                 out["清一色"] = c.chinitsu_extra
 
     # ── 对对和 ──
-    #: **2026-12-15 用户定新口径：按和率口径的「加权枚数」给每组打分。**
+    #: **2026-12-15 第二版（用户定）**：
     #:
-    #:     w_t  = riichi.tile_weight(t, seat_wind, round_wind)   # 和率标定的 15 档表
-    #:     对子 = 2·w_t           （2 张 × 该牌种的待牌权重）
-    #:     明刻 = 5·(张数·w_t)    （碰 / 大明杠 / 加杠，3 或 4 张）
-    #:     暗刻 = 7·(张数·w_t)    （手牌刻子 3 张；暗杠 4 张）
+    #:     暗刻 = 9（固定，不看牌种/张数）
+    #:     明刻 = 7（固定；碰 / 大明杠 / 加杠都算一组明刻）
+    #:     对子 = 尚未出现的加权枚数 = (4 − 该牌总数) × tile_weight(t, …)
+    #:            （手里对子 2 张 → 2·w_t；`yaku_parts` 拿不到全桌已见，按自己未见算）
     #:
-    #: 取全手**得分最高的 5 个刻子/对子**（4 面子 + 雀头）求和，**30 分为满分**：
-    #: `prog = min(1, Σ top5 / 30)`。之后仍走原来的 `_drop(prog, yaku_drop_k)` 与
-    #: 口径 B 曲线（30 分 → prog=1 → raw 顶到 x≥1 → 满分 28.20）。
+    #: 全手取**分数最高的 5 个刻子/对子**求和；再按**刻子+对子的总组数**折系数：
+    #: 组数 ≤3 → ×0.8；组数 =4 → ×0.95；组数 ≥5 → ×1.0（不折）。
+    #: `prog = min(1, 折后总分 / 20)`；之后仍走原来的 `_drop(prog, yaku_drop_k)`
+    #: 与口径 B 曲线（`toitoi=6.084`、`yaku_drop_k=2.0`、曲线都没动）。
     #:
-    #: **旧口径整个换掉**：旧的是 `done/want`（刻子 3 张 + 对子 2 张，按张数）再
-    #: `done /= (1+0.35r)` 压一遍、`_r_of` 又把多余对子与中张刻子当「顺子阻力」——
-    #: 对对和最需要的对子/刻子反而被自己压，中段几乎没分。新口径里顺子根本不计分
-    #: （自然低），不再需要 `r` 那道阻力；对子按牌种加权，字牌/幺九对子（更容易
-    #: 碰成）的进度明显高于中张对子（五 0.734、四 0.892 vs 客风 2.188、三元 1.944）。
+    #: **上一版（同日上午）**是「对子 2w、明刻 5·3w、暗刻 7·3w；top5/30」——2 碰就顶满，
+    #: 用户说不对，改成这版：刻子给固定分（暗 9 / 明 7），对子用还没出现的加权枚数
+    #: （字牌/幺九对子权重高、中张对子低），组数折价压住「两碰就满」。
+    #: 顺子仍不计分；旧的 `done/want` 与 `r` 阻力从这段移除（`_r_of` 留给其它役）。
     #:
-    #: 暗/明刻用结构化 `melds` 的 `kind` 分：`ankan` 暗刻；`pon` / `daiminkan` /
-    #: `kakan` 明刻；`chi` 不参与。**没传 `melds` 时**退回平铺 `meld_tiles` 的计数：
-    #: 同种 ≥3 张一律按明刻（分不出暗杠，只会少算不会多给）。手牌刻子（含 4 张）
-    #: 一律暗刻、只取 3 张。
+    #: 暗/明刻用结构化 `melds` 的 `kind` 分：`ankan` 暗刻 9；`pon` / `daiminkan` /
+    #: `kakan` 明刻 7；`chi` 不参与。**没传 `melds` 时**退回平铺 `meld_tiles` 的计数：
+    #: 同种 ≥3 张一律按明刻 7（分不出暗杠，只会少算不会多给）。手牌刻子（含 4 张）
+    #: 一律暗刻 9、只算一组。
     if c.toitoi and need > 0:
         from .riichi import tile_weight      # 局部导入：顶层 import 会和 rule 成环
         _groups: list[float] = []
         for t, n in enumerate(counts13):
             if n >= 3:
-                _w = tile_weight(t, None, seat_wind, round_wind)
-                _groups.append(7.0 * 3 * _w)
+                _groups.append(9.0)              # 暗刻固定 9
             elif n == 2:
                 _w = tile_weight(t, None, seat_wind, round_wind)
-                _groups.append(2.0 * _w)
+                _groups.append((4 - n) * _w)     # 尚未出现的加权枚数 = 2·w_t
         if melds:
             for m in melds:
                 _ts = list(m.get("tiles", ()) or ())
                 if not _ts or len(set(_ts)) != 1:
-                    continue                   # 吃/顺子不是刻子组
-                _w = tile_weight(_ts[0], None, seat_wind, round_wind)
+                    continue                     # 吃/顺子不是刻子组
                 if m.get("kind") == "ankan":
-                    _groups.append(7.0 * len(_ts) * _w)
+                    _groups.append(9.0)          # 暗杠 = 暗刻 9
                 else:
-                    _groups.append(5.0 * len(_ts) * _w)
+                    _groups.append(7.0)          # 碰 / 明杠 / 加杠 = 明刻 7
         elif meld_tiles:
             _mc = [0] * 34
             for t in meld_tiles:
                 _mc[t] += 1
-            for t, n in enumerate(_mc):
+            for n in _mc:
                 if n >= 3:
-                    _w = tile_weight(t, None, seat_wind, round_wind)
-                    _groups.append(5.0 * n * _w)   # 无结构化 melds：一律按明刻
+                    _groups.append(7.0)          # 无结构化 melds：一律按明刻
+        _n_groups = len(_groups)
         _groups.sort(reverse=True)
-        prog = min(1.0, sum(_groups[:5]) / 30.0)
+        _total = sum(_groups[:5])
+        if _n_groups <= 3:
+            _total *= 0.8
+        elif _n_groups == 4:
+            _total *= 0.95
+        prog = min(1.0, _total / 20.0)
         _raw_t = c.toitoi * (_drop(prog, c.yaku_drop_k)
                              if c.yaku_grad else prog)
         out["对对和"] = _score("对对和", _raw_t, c)
