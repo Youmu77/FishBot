@@ -16,7 +16,10 @@
   所以「他此刻听没听」是**确定值**，不是猜的
 - **采样时刻**：每次 `dahai` 之后，对**打牌者以外**的三家各记一个样本
 - **标签**：`shanten(手牌, 4 − 副露数) == 0`
-- **分母**：`(副露数, 巡目段)` 格子里所有样本
+- **只统计未立直的家**：已立直家由 `_threat_of` 的 `_RIICHI_THREAT = 0.85` 单独给，不查表。
+  2026-12-15 之前没跟踪 `reach`，把 100% 听牌的立直家混进了表里，门清 14+ 的
+  听牌率被抬到 0.379（未立直真的只有 0.128）
+- **分母**：`(副露数, 巡目段)` 格子里**未立直**的所有样本
 
 ## 输出
 
@@ -84,11 +87,17 @@ def scan_file(path: Path) -> Counter:
                      for row in ev["tehais"]]
             n_melds = [0] * 4
             n_discards = [0] * 4
+            riichi = [False] * 4
             over = False
             continue
         if over:
             continue
 
+        if t == "reach":
+            a = ev.get("actor")
+            if isinstance(a, int) and 0 <= a < 4:
+                riichi[a] = True
+            continue
         if t == "tsumo":
             a = ev.get("actor")
             if isinstance(a, int) and 0 <= a < 4:
@@ -103,6 +112,9 @@ def scan_file(path: Path) -> Counter:
             #: 打牌之后，**其余三家**各一个样本。
             for s in range(4):
                 if s == a:
+                    continue
+                if riichi[s]:
+                    # 立直家由 `_RIICHI_THREAT = 0.85` 单独给，不查表；别混进未立直的表。
                     continue
                 h = hands[s]
                 need = 4 - n_melds[s]

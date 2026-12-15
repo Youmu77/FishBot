@@ -599,7 +599,7 @@ def _stress(state) -> float:
     最后取概率并集 `1 − Π(1 − w)`。
 
     锚点（`meld._RIICHI_THREAT` 那几条）：单家立直 **0.850**、两家立直 0.978、
-    立直 + 三副露 0.967、全场门清打到终局 0.760。
+    立直 + 三副露 0.967、三家全门清打到终局 0.337（2026-12-15 未立直重标）。
 
     **只读 `GameState` 的公开字段**（`riichi` / `melds` / `river` /
     `dora_markers`），不需要 `Features`——所以立直判据能在 `act.choose()`

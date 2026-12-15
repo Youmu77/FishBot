@@ -235,7 +235,7 @@ def test_hysteresis_exit_slow():
     _, st = evaluate(f, entered, cfg)
     check("威胁没变就跟着降到目标", round(st.level, 6), round(w, 6))
 
-    # 立直解除 → 目标掉到门清基线（约 0.033），一手只退 0.25
+    # 立直解除 → 目标掉到门清基线（约 0.009），一手只退 0.25
     f2 = FakeFeatures(effective=25, riichi=[False, False, False])
     w2 = stress_of(f2.opps)
     _, st2 = evaluate(f2, entered, cfg)
@@ -245,8 +245,8 @@ def test_hysteresis_exit_slow():
     cfg_full = ScopeConfig(enabled=True, step_out=1.0)
     _, st3 = evaluate(f2, entered, cfg_full)
     check("step_out=1.0 一步到目标", round(st3.level, 6), round(w2, 6))
-    check("门清基线约 0.033（场上仍有人可能听牌）",
-          round(st3.level, 3), 0.033)
+    check("门清基线约 0.009（场上仍有人可能听牌）",
+          round(st3.level, 3), 0.009)
     check("目标为 0 才真的回全攻",
           evaluate(FakeFeatures(), ScopeState(level=1.0), cfg_full)[1].level
           < 0.05, True)
@@ -265,7 +265,7 @@ def test_kyoku_reset():
     # 换到东二局：上一局的守势必须作废（回到门清基线，不是 0）
     nxt = FakeFeatures(effective=20, riichi=[False, False, False], bakaze="E", kyoku=2)
     _, st_nxt = evaluate(nxt, st, cfg)
-    check("换局档位作废", round(st_nxt.level, 3), 0.033)
+    check("换局档位作废", round(st_nxt.level, 3), 0.009)
     check("局号记成新的", st_nxt.kyoku_key, "E2")
 
 
@@ -498,7 +498,7 @@ def test_level_continuous():
 
     # ── 换局整个作废（连续档也一样）──
     _, st_ny = evaluate(FakeFeatures(effective=20, kyoku=2), st_out, cfg_out)
-    check("换局档位归到门清基线", round(st_ny.level, 3), 0.033)
+    check("换局档位归到门清基线", round(st_ny.level, 3), 0.009)
 
     # ── 三元组也能逐位插值 ──
     cfg3 = ScopeConfig(enabled=True, step_in=0.5,
@@ -550,7 +550,7 @@ def test_defend_targets():
 
     print("  ——门清基线不构成威胁——")
     s, st = evaluate(FakeFeatures(), ScopeState(), cfg)
-    check("档位只剩门清基线（0.033 × step_in 2）", round(st.level, 3), 0.065)
+    check("档位只剩门清基线（0.009 × step_in 2）", round(st.level, 3), 0.018)
     check("cap 仍是不限（插值后仍是 2.0）", s.danger_cap, (2.0, 2.0, 2.0))
 
     print("  ——显式给三元组就不动态——")

@@ -390,8 +390,8 @@ def main() -> int:
     _base = dict(me=0, oya=0, turn=0, hand=list(_TWO_SIDED),
                  melds=[[], [], [], []], river=[[], [], [], []],
                  riichi=[False] * 4, dora_markers=[])
-    check("全家门清早巡（另三家各 1.1%）",
-          round(riichi._stress(SimpleNamespace(**_base)), 2), 0.03)
+    check("全家门清早巡（另三家各 0.3%）",
+          round(riichi._stress(SimpleNamespace(**_base)), 2), 0.01)
     _d1 = dict(_base, riichi=[False, True, False, False])
     check("单家立直 ≈ 0.85",
           round(riichi._stress(SimpleNamespace(**_d1)), 2), 0.85)
