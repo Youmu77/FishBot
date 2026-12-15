@@ -2293,7 +2293,8 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     #:            （手里对子 2 张 → 2·w_t；`yaku_parts` 拿不到全桌已见，按自己未见算）
     #:
     #: 全手取**分数最高的 5 个刻子/对子**求和；再按**刻子+对子的总组数**折系数：
-    #: 组数 ≤3 → ×0.8；组数 =4 → ×0.95；组数 ≥5 → ×1.0（不折）。
+    #: 组数 ≤3 → ×0.65；组数 =4 → ×0.85；组数 ≥5 → ×1.0（不折）。
+    #: （2026-12-15 用户调：原 ≤3 ×0.8、=4 ×0.95。）
     #: `prog = min(1, 折后总分 / 20)`；之后仍走原来的 `_drop(prog, yaku_drop_k)`
     #: 与口径 B 曲线（`toitoi=6.084`、`yaku_drop_k=2.0`、曲线都没动）。
     #:
@@ -2335,9 +2336,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         _groups.sort(reverse=True)
         _total = sum(_groups[:5])
         if _n_groups <= 3:
-            _total *= 0.8
+            _total *= 0.65
         elif _n_groups == 4:
-            _total *= 0.95
+            _total *= 0.85
         prog = min(1.0, _total / 20.0)
         _raw_t = c.toitoi * (_drop(prog, c.yaku_drop_k)
                              if c.yaku_grad else prog)
