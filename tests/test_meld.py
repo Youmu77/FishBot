@@ -619,18 +619,20 @@ def test_safety_gain():
     #:
     #: 乘的位置很关键：**乘在最后，不乘进 `danger`**。乘进危险度会让方向反过来
     #: （权重小 → 牌显得安全 → 打掉它「更亏」），第一版就是这么错的。
-    check("门清不再免疫：5 巡前按 0.3% 参与",
-          round(safety_gain(safe13, safe10, [opp(0.0, riichi=False)]), 3), -0.009)
+    #: 2026-12-16 按巡细化后：n_discards=0 的门清格是 0.01%（四段表的 0.3% 是 0–5 巡
+    #: 的平均，0 巡实际更低）。下面的期望值全部按每巡表重算。
+    check("门清不再免疫：0 巡按 0.01% 参与",
+          round(safety_gain(safe13, safe10, [opp(0.0, riichi=False)]), 4), -0.0003)
     check("副露越多威胁越大（听牌概率 × 容量差）",
           [round(safety_gain(safe13, safe10,
-                             [opp(0.0, riichi=False, n_melds=n)]), 3)
+                             [opp(0.0, riichi=False, n_melds=n)]), 4)
            for n in range(4)],
-          [-0.009, -0.132, -0.552, -1.731])
+          [-0.0003, -0.0048, -0.1185, -1.128])
     check("同一副露数，巡目越晚威胁越大",
           [round(safety_gain(safe13, safe10,
-                             [opp(0.0, riichi=False, n_discards=t)]), 3)
+                             [opp(0.0, riichi=False, n_discards=t)]), 4)
            for t in (0, 7, 11, 15)],
-          [-0.009, -0.093, -0.240, -0.384])
+          [-0.0003, -0.0807, -0.2349, -0.3678])
     check("立直 0.85：略低于满额（-2.55，不是 -3.0）",
           round(safety_gain(safe13, safe10, [opp(0.0)]), 6), -2.55)
     check("全现物：少三张就少 2.55 分",
@@ -676,20 +678,20 @@ def test_safety_gain():
     _two = round(safety_gain(safe13, safe10,
                              [opp(0.5),
                               opp(0.5, riichi=False, n_melds=3, n_discards=7)]), 4)
-    check("单立直不满 / 立直+三副露顶满", [_one, _two], [-1.275, -1.4507])
+    check("单立直不满 / 立直+三副露顶满", [_one, _two], [-1.275, -1.4445])
     check("两家立直也顶满",
           round(safety_gain(safe13, safe10, [opp(0.5), opp(0.5)]), 5), -1.46625)
-    check("单家三副露 9 巡（0.781）仍不满",
+    check("单家三副露 7 巡（0.7532）仍不满",
           round(safety_gain(safe13, safe10,
                             [opp(0.5, riichi=False, n_melds=3, n_discards=7)]), 4),
-          -1.1715)
-    #: 三家全门清、三家都打到 14 巡以后：未立直 12.8% → 并集 1 − 0.872³ = 0.337
-    #: （旧表 0.760 是混入已立直家的 0.379 算出来的，2026-12-15 重标）。
-    #: 求和口径仍会给 0.384，比并集大——不能用 `Σ` 的理由还在。
-    check("全场门清到终局 0.337（未立直 12.8% ×3，不是旧的 0.760）",
+          -1.1298)
+    #: 三家全门清、三家都打到 15 巡：每巡表 12.26% → 并集 1 − 0.8774³ = 0.3246
+    #: （四段表时是 14+ 的 12.8% → 0.337；旧表 0.760 是混入已立直家的 0.379 算的）。
+    #: 求和口径仍会给 0.368，比并集大——不能用 `Σ` 的理由还在。
+    check("全场门清 15 巡 0.325（未立直 12.26% ×3，不是旧的 0.760）",
           round(safety_gain(safe13, safe10,
                             [opp(0.5, riichi=False, n_discards=15)] * 3), 4),
-          -0.5054)
+          -0.4868)
 
 
 # ── 九、安全牌计数（V 路径的 `n_safe_after`）────────────────────

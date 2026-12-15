@@ -60,7 +60,8 @@ class FakeOpp:
         self.riichi = riichi
         self.n_melds = n_melds
         self.seat = seat
-        #: `_threat_of` 要这两项：巡目段决定门清的听牌概率（1.1% ~ 37.9%），
+        #: `_threat_of` 要这两项：巡目（该家打牌数）决定门清的听牌概率
+        #: （2026-12-16 每巡表：0 巡 0.01% → 18 巡 18.73%、≥19 巡 22.95%），
         #: 副露宝牌走饱和加成。早先没给，`getattr` 兜到 0 也跑得通，但那时
         #: 档位是布尔证据，用不上它们；现在危险度是连续量，必须显式给。
         self.n_discards = n_discards
@@ -80,7 +81,9 @@ class FakeFeatures:
                  bakaze="E", kyoku=1):
         self.self = FakeSelf(effective=effective)
         riichi = riichi or [False, False, False]
-        self.opps = [FakeOpp(riichi=r, n_melds=m, seat=i + 1)
+        #: 对手巡目跟 `turn` 走（默认 5）。2026-12-16 每巡表下 0 巡的门清听牌率
+        #: 只有 0.01%，已不代表「门清基线」；用 5 巡（1.01%）才是测试想要的中间值。
+        self.opps = [FakeOpp(riichi=r, n_melds=m, seat=i + 1, n_discards=turn)
                      for i, (r, m) in enumerate(zip(riichi, [melds] * 3))]
         self.table = FakeTable(turn=turn, tiles_left=tiles_left,
                                bakaze=bakaze, kyoku=kyoku)
@@ -214,7 +217,7 @@ def test_hysteresis_enter_fast():
     w2 = stress_of(f2.opps)
     _, st2 = evaluate(f2, ScopeState(), cfg)
     check("档位 = 危险度", round(st2.level, 6), round(w2, 6))
-    check("三家三副露并集约 0.92", round(w2, 2), 0.92)
+    check("三家三副露并集约 0.94", round(w2, 2), 0.94)
     check("理由点名三副露", "他家三副露" in st2.reason, True)
 
     print("\n【危险度足够高才满档】")
@@ -235,7 +238,7 @@ def test_hysteresis_exit_slow():
     _, st = evaluate(f, entered, cfg)
     check("威胁没变就跟着降到目标", round(st.level, 6), round(w, 6))
 
-    # 立直解除 → 目标掉到门清基线（约 0.009），一手只退 0.25
+    # 立直解除 → 目标掉到门清基线（约 0.03），一手只退 0.25
     f2 = FakeFeatures(effective=25, riichi=[False, False, False])
     w2 = stress_of(f2.opps)
     _, st2 = evaluate(f2, entered, cfg)
@@ -245,8 +248,8 @@ def test_hysteresis_exit_slow():
     cfg_full = ScopeConfig(enabled=True, step_out=1.0)
     _, st3 = evaluate(f2, entered, cfg_full)
     check("step_out=1.0 一步到目标", round(st3.level, 6), round(w2, 6))
-    check("门清基线约 0.009（场上仍有人可能听牌）",
-          round(st3.level, 3), 0.009)
+    check("门清基线约 0.03（5 巡，三家各 1.01%，仍有人可能听牌）",
+          round(st3.level, 3), 0.03)
     check("目标为 0 才真的回全攻",
           evaluate(FakeFeatures(), ScopeState(level=1.0), cfg_full)[1].level
           < 0.05, True)
@@ -265,7 +268,7 @@ def test_kyoku_reset():
     # 换到东二局：上一局的守势必须作废（回到门清基线，不是 0）
     nxt = FakeFeatures(effective=20, riichi=[False, False, False], bakaze="E", kyoku=2)
     _, st_nxt = evaluate(nxt, st, cfg)
-    check("换局档位作废", round(st_nxt.level, 3), 0.009)
+    check("换局档位作废", round(st_nxt.level, 3), 0.03)
     check("局号记成新的", st_nxt.kyoku_key, "E2")
 
 
@@ -480,7 +483,7 @@ def test_level_continuous():
     check("threat_weight=0.5 → 只推一半", round(st_w.level, 6), round(0.5 * w, 6))
     #: 连续量能区分「单家三副露」和「单家立直」的轻重，布尔证据分不出来——
     #: 那套里两条都是 1.0，推一样多。
-    check("单家三副露 0.577 轻于单家立直 0.85",
+    check("单家三副露 0.376 轻于单家立直 0.85",
           _threat_of(FakeOpp(n_melds=3), MeldConfig()) < _threat_of(FakeOpp(riichi=True), MeldConfig()), True)
 
     # ── 往回拉：目标变低，一手最多退 step_out ──
@@ -498,7 +501,7 @@ def test_level_continuous():
 
     # ── 换局整个作废（连续档也一样）──
     _, st_ny = evaluate(FakeFeatures(effective=20, kyoku=2), st_out, cfg_out)
-    check("换局档位归到门清基线", round(st_ny.level, 3), 0.009)
+    check("换局档位归到门清基线", round(st_ny.level, 3), 0.03)
 
     # ── 三元组也能逐位插值 ──
     cfg3 = ScopeConfig(enabled=True, step_in=0.5,
@@ -550,7 +553,7 @@ def test_defend_targets():
 
     print("  ——门清基线不构成威胁——")
     s, st = evaluate(FakeFeatures(), ScopeState(), cfg)
-    check("档位只剩门清基线（0.009 × step_in 2）", round(st.level, 3), 0.018)
+    check("档位只剩门清基线（0.03 × step_in 2）", round(st.level, 3), 0.06)
     check("cap 仍是不限（插值后仍是 2.0）", s.danger_cap, (2.0, 2.0, 2.0))
 
     print("  ——显式给三元组就不动态——")

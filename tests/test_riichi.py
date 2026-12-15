@@ -390,8 +390,9 @@ def main() -> int:
     _base = dict(me=0, oya=0, turn=0, hand=list(_TWO_SIDED),
                  melds=[[], [], [], []], river=[[], [], [], []],
                  riichi=[False] * 4, dora_markers=[])
-    check("全家门清早巡（另三家各 0.3%）",
-          round(riichi._stress(SimpleNamespace(**_base)), 2), 0.01)
+    #: 2026-12-16 按巡细化：0 巡（牌河为空）门清是 0.01%，不是四段表 0–5 巡的均值 0.3%。
+    check("全家门清 0 巡（另三家各 0.01%）",
+          round(riichi._stress(SimpleNamespace(**_base)), 2), 0.0)
     _d1 = dict(_base, riichi=[False, True, False, False])
     check("单家立直 ≈ 0.85",
           round(riichi._stress(SimpleNamespace(**_d1)), 2), 0.85)

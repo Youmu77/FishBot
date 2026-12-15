@@ -1,11 +1,11 @@
-"""从人类牌谱拟合「对手此刻听牌的概率」：`P(听牌 | 副露数, 巡目)`。
+"""从人类牌谱拟合「对手此刻听牌的概率」：`P(听牌 | 副露数, 该家已打牌数)`。
 
     python tools/check/fit_threat.py 2000        # 先小规模探路
     python tools/check/fit_threat.py             # 全量（牌谱/human_new 全部）
 
 ## 为什么需要这张表
 
-`meld._threat_of` 现在用「立直 / 副露数」当施压程度，那是**最粗的替身**：
+`meld._threat_of` 原来用「立直 / 副露数」当施压程度，那是**最粗的替身**：
 两副露的对手可能已经听牌、也可能离听牌还远，而 `danger()` 给的是「**假设**他已
 听牌」的条件危险度。把「假设听」变成「按概率听」，才能把「他会不会荣我这手牌」
 算进去。
@@ -19,11 +19,21 @@
 - **只统计未立直的家**：已立直家由 `_threat_of` 的 `_RIICHI_THREAT = 0.85` 单独给，不查表。
   2026-12-15 之前没跟踪 `reach`，把 100% 听牌的立直家混进了表里，门清 14+ 的
   听牌率被抬到 0.379（未立直真的只有 0.128）
-- **分母**：`(副露数, 巡目段)` 格子里**未立直**的所有样本
+- **巡目**：该家自己的打牌数 `n_discards`，和 `OppView.n_discards` 同口径
+
+## 出表（2026-12-16 逐巡细化）
+
+- 列 0–18 = 该家 n_discards 精确到每巡；最后一列 = **>= 19 巡合并**（样本还够，
+  再往后每巡只剩几十个；除 m2 的 2 巡 2,635、m3 的 3–6 巡 242–6,928 外，
+  0–18 的格样本 8,142–1,735,583；>=19 的格 2,941–9,120）
+- 早巡空格（n_discards < 副露数，正常打不到）= 首个可达格的值（n 记 1，不参与加权）
+- 每行做**加权保序回归（PAVA）**：把相邻倒挂的格并成加权平均。全量下只并了
+  m2 的 15–16 巡、m3 的 12–18 巡两处
+- 统计量：16,713 半庄 / 19,823,951 个时刻·对手
 
 ## 输出
 
-一张 `(副露数, 巡目段) → 听牌率` 的表，直接能贴进 `meld`。
+一张 `4 × 20` 的 `(副露数, 该家已打牌数) → 听牌率` 表（+ 可直接贴的字面量）。
 """
 from __future__ import annotations
 
@@ -42,15 +52,8 @@ from mjlog2mjai import parse             # noqa: E402
 
 CORPUS = ROOT / "牌谱" / "human_new"
 
-#: 巡目分段的边界，和 `winrate.TURN_EDGES` 一致——两张表将来要能对读。
-TURN_EDGES = (5, 9, 13)
-
-
-def _bucket(turn: int) -> int:
-    for i, e in enumerate(TURN_EDGES):
-        if turn <= e:
-            return i
-    return len(TURN_EDGES)
+#: 2026-12-16 起逐巡出表：0–18 巡各一格，19 巡以后并成一格。
+TAIL_FROM = 19
 
 
 def scan_file(path: Path) -> Counter:
@@ -121,15 +124,13 @@ def scan_file(path: Path) -> Counter:
                 #: **张数校验按 `3×need + 1`，不是 `13 − 2×副露`。** 吃碰净少 2 张、
                 #: 暗杠净少 3 张，两种副露的账不一样；而「need 个面子待做 + 一张
                 #: 将牌」这个关系对两者都成立（13 张 → need 4、10 张 → need 3）。
-                #: 第一版用了 `13 − 2n`，于是暗杠之后永远对不上，凡是带副露的样本
-                #: 全被滤掉，表里 1/2/3 格全是空的。
                 if not 0 <= need <= 4 or len(h) != 3 * need + 1:
                     continue
                 counts = [0] * 34
                 for x in h:
                     counts[x] += 1
                 tenpai = 1 if shanten(counts, need) == 0 else 0
-                key = (min(n_melds[s], 3), _bucket(n_discards[s]))
+                key = (min(n_melds[s], 3), n_discards[s])
                 out[f"{key[0]}_{key[1]}_n"] += 1
                 out[f"{key[0]}_{key[1]}_t"] += tenpai
             continue
@@ -156,6 +157,46 @@ def _job(path: str) -> Counter:
     return scan_file(Path(path))
 
 
+def pava(xs: list[float], ws: list[float]) -> list[float]:
+    """加权保序回归（非降）：把相邻倒挂的格并成加权平均。"""
+    blocks: list[list[float]] = []          # [权重和, 加权和, 左, 右]
+    for i, (x, w) in enumerate(zip(xs, ws)):
+        blocks.append([w, w * x, i, i])
+        while (len(blocks) > 1
+               and blocks[-2][1] / blocks[-2][0] > blocks[-1][1] / blocks[-1][0]):
+            a = blocks.pop()
+            b = blocks.pop()
+            blocks.append([a[0] + b[0], a[1] + b[1], b[2], a[3]])
+    out = [0.0] * len(xs)
+    for sw, swx, lo, hi in blocks:
+        for i in range(lo, hi + 1):
+            out[i] = swx / sw
+    return out
+
+
+def make_table(tot: Counter) -> list[list[float]]:
+    """Counter → 4 行 × (TAIL_FROM+1) 列：每巡、空格填首格、PAVA、尾部合并。"""
+    max_turn = max(int(k.split("_")[1]) for k in tot if k.endswith("_n"))
+    table: list[list[float]] = []
+    for m in range(4):
+        xs: list[float] = []
+        ws: list[float] = []
+        for t in range(TAIL_FROM):
+            n = tot.get(f"{m}_{t}_n", 0)
+            xs.append(tot.get(f"{m}_{t}_t", 0) / n if n else None)  # type: ignore[arg-type]
+            ws.append(n)
+        nt = sum(tot.get(f"{m}_{t}_n", 0) for t in range(TAIL_FROM, max_turn + 1))
+        tt = sum(tot.get(f"{m}_{t}_t", 0) for t in range(TAIL_FROM, max_turn + 1))
+        xs.append(tt / nt if nt else None)  # type: ignore[arg-type]
+        ws.append(nt)
+        first = next(i for i, x in enumerate(xs) if x is not None)
+        for i in range(first):
+            xs[i] = xs[first]
+            ws[i] = 1               # 填的格不参与加权
+        table.append(pava(xs, ws))  # type: ignore[arg-type]
+    return table
+
+
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 0
     files = sorted(CORPUS.glob("*.mjlog"))
@@ -171,22 +212,20 @@ def main() -> int:
         for c in ex.map(_job, [str(p) for p in files], chunksize=8):
             tot.update(c)
 
-    labels = ["≤5 巡", "6–9", "10–13", "14+"]
-    print("## 听牌率（副露数 × 巡目段）\n")
+    table = make_table(tot)
+    labels = [str(t) for t in range(TAIL_FROM)] + [f"≥{TAIL_FROM}"]
+    print("## 听牌率（副露数 × 该家已打牌数）\n")
     print("| 副露 | " + " | ".join(labels) + " |")
     print("|---" * (len(labels) + 1) + "|")
-    total_n = total_t = 0
     for m in range(4):
-        cells = []
-        for b in range(len(labels)):
-            nn = tot.get(f"{m}_{b}_n", 0)
-            tt = tot.get(f"{m}_{b}_t", 0)
-            total_n += nn
-            total_t += tt
-            cells.append(f"{tt / nn:.1%}" if nn else "—")
-        print(f"| {m} | " + " | ".join(cells) + " |")
-    print(f"\n样本 {total_n:,} 个时刻·对手，总听牌率 "
-          f"{total_t / total_n:.1%}" if total_n else "没有样本")
+        print(f"| {m} | " + " | ".join(f"{x:.2%}" for x in table[m]) + " |")
+    total_n = sum(tot.get(f"{m}_{t}_n", 0) for m in range(4) for t in range(0, 64))
+    total_t = sum(tot.get(f"{m}_{t}_t", 0) for m in range(4) for t in range(0, 64))
+    print(f"\n样本 {total_n:,} 个时刻·对手，总听牌率 {total_t / total_n:.1%}")
+    print("\n# 可直接贴进 MeldConfig.threat_p 的字面量（4 位小数）\n")
+    for m in range(4):
+        print("        (" + ", ".join(f"{x:.4f}" for x in table[m]) + "),")
+    print("\n# threat_turn_edges = (0, 1, …, TAIL_FROM − 1) 再配第 20 列 ≥19")
     return 0
 
 
