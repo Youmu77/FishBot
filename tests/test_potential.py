@@ -20,9 +20,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mjbot.potential import (PotentialConfig, _honor_cost, _time_ok,   # noqa: E402
-                            _yao_groups, dora_types, han_split, lost_han_if_opened,
-                            open_han_if_opened, yaku_parts)
+from mjbot.potential import (PotentialConfig, _chanta_dead, _honor_cost,   # noqa: E402
+                            _time_ok, _yao_groups, dora_types, han_split,
+                            lost_han_if_opened, open_han_if_opened, yaku_parts)
 from mjbot.tiles import counts_of, to_id                  # noqa: E402
 
 ok = 0
@@ -787,7 +787,18 @@ def main() -> int:
     #: 用户在原话里点破的正是这一条：`666p` 摆在手牌里，`yaku_parts` 却仍然
     #: 按「有几组带幺九」给分，把「拆掉 555m 打 5m」顶到了第一位。
     _dead = parts("1m 2m 3m 7m 8m 9m 5p 5p 5p 1p 1p 9p 9p")
-    check("中张刻子 → 混全带 0", _dead["混全带"], 0.0)
+    check("5p 刻子（4~6 中张）→ 混全带 0", _dead["混全带"], 0.0)
+
+    #: **2026-12-15 用户把「手里中张刻子判死」的范围从 2~8 收窄到 4~6**：
+    #: 4/5/6 仍死；2/3/7/8 不再判死（仍不算带幺组，`_yao_groups` 不给分）。
+    for _rk in ("4m", "5p", "6s"):
+        check(f"{_rk} 刻子 → 死", _chanta_dead(counts_of([to_id(_rk)] * 3)), True)
+    for _rk in ("2m", "3p", "7s", "8m"):
+        check(f"{_rk} 刻子 → 不死", _chanta_dead(counts_of([to_id(_rk)] * 3)), False)
+    #: 222s 不死，但也不贡献带幺组：groups 只数 123m / 789p / 123s 三组 → 3.5×0.75²。
+    near("2s 刻子不再一票否决（仍不计带幺组）",
+         parts("1m 2m 3m 7p 8p 9p 1s 2s 3s 2s 2s 2s 5m", yaku_grad=True)["混全带"],
+         3.5 * 0.75 ** 2, 1e-9)
 
     #: **进度门禁被换成水滴。** 老路径那道 `_OLD_CHANTA_PROGRESS_MIN = 0.34`
     #: 把 `prog < 0.34` 的手牌硬切成 0（2026-12-11 之前它是 `PotentialConfig`

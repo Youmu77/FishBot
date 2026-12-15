@@ -1539,9 +1539,11 @@ def _meld_yao_groups(melds) -> float:
 def _chanta_dead(counts, melds=None) -> bool:
     """手牌或副露里有没有**永远带不了幺九**的那一组。True 表示混全带已经死了。
 
-    中张刻子（2~8 的刻子）是死牌：它占着一组面子，而混全带要求**每一组**
-    面子都带幺九或字牌。要腾出这一组得打掉三张，成本高于整条路的价值，
-    所以不按「进度低」处理，直接判 0。
+    **4~6 的刻子**（2026-12-15 用户把范围从 2~8 收窄到 4~6）是死牌：它占着
+    一组面子，而混全带要求**每一组**面子都带幺九或字牌。要腾出这一组得打掉
+    三张，成本高于整条路的价值，所以不按「进度低」处理，直接判 0。
+    2/3/7/8 的刻子不再判死——它们仍不算带幺组（`_yao_groups` 不给分），
+    只是不再一票否决。
 
     2026-12-12 加。用户在「东一局第 9 巡碰 9s」那一手点破：碰完之后「打 5m」
     的候选 `1p2p3p 55m 666p 78p` 里明摆着 `666p`，`yaku_parts` 却仍然给了
@@ -1557,7 +1559,7 @@ def _chanta_dead(counts, melds=None) -> bool:
         if not any(t in YAOCHU for t in m.get("tiles", ())):
             return True
     for t in range(27):
-        if 0 < t % 9 < 8 and counts[t] >= 3:
+        if 3 <= t % 9 <= 5 and counts[t] >= 3:      # 4 / 5 / 6
             return True
     return False
 
@@ -1858,8 +1860,8 @@ def _whole_yaku_blocked(name, counts, meld_tiles, melds) -> bool:
             if not any(t in YAOCHU for t in m.get("tiles", ())):
                 return True       # 已副露的这组不带幺九，永远不合格
         for i in range(_Z):
-            if counts[i] >= 3 and i not in YAOCHU:
-                return True       # 手牌里的中张刻子：这一组永远不合格
+            if counts[i] >= 3 and 3 <= i % 9 <= 5:
+                return True       # 手牌里 4~6 的刻子：这一组永远不合格（2026-12-15 从 2~8 收窄）
         if name == "纯全带" and any(t >= _Z for t in tiles):
             return True
         return False
@@ -2482,8 +2484,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     #: **2026-12-11 去掉 `chanta_side_min` 那道占比门禁**（用户 17:2x：
     #: 「全带系的核心判据是『包含幺九牌的搭子或对子』」）。理由写在
     #: `_OLD_CHANTA_SIDE_MIN` 上面：占比和组数是两把尺子，而核心判据是组数。
-    #: **中张刻子一票否决**（2026-12-12，见 `_chanta_dead`）。它和 `danyao_raw`
-    #: 那道门禁不是一回事：断幺低只说「还没往那边走」，中张刻子是「这一组
+    #: **4~6 刻子一票否决**（2026-12-12 原为 2~8 的中张刻子；2026-12-15 用户收窄
+    #: 到 4~6，见 `_chanta_dead`）。它和 `danyao_raw`
+    #: 那道门禁不是一回事：断幺低只说「还没往那边走」，4~6 刻子是「这一组
     #: 面子永远不合格」——前者影响非零率，后者决定这条路存不存在。
     #: **2026-12-14 去掉「断幺 raw < 2.0」门禁**（用户指令）：只保留 `_chanta_dead`
     #: 那条「手里有中张刻子 → 混全带已死」的硬判。断幺 raw 高不等于混全带走不通。
