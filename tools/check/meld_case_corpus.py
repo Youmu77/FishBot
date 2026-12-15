@@ -50,7 +50,7 @@ def _install() -> None:
         if not armed:
             return d
         from mjbot import meld
-        from mjbot.tiles import ids_of, name_of
+        from mjbot.tiles import dora_from, ids_of, name_of
         c = cfg if cfg is not None else meld.MELD_DEFAULT
         t = _pend['t']
         st = t.state
@@ -69,9 +69,24 @@ def _install() -> None:
                      if (tg is not None and tg >= 0 and st.river[tg]) else None)
         except Exception:
             claim = None
+        try:
+            mel = [{'kind': m.get('kind'),
+                    'tiles': [name_of(x) for x in m.get('tiles', [])],
+                    'open': bool(m.get('open', True))}
+                   for m in st.melds[st.me]]
+        except Exception:
+            mel = []
+        try:
+            dm = [name_of(x) for x in st.dora_markers]
+            dt = [name_of(dora_from(x)) for x in st.dora_markers]
+        except Exception:
+            dm, dt = [], []
         rows.append({
             'seed': _state['seed'],
             'me': st.me,
+            'melds': mel,
+            'dora_markers': dm,
+            'dora_tiles': dt,
             'bakaze': st.bakaze, 'kyoku': st.kyoku, 'honba': st.honba,
             'oya': st.oya,
             'turn': int(ctx.turn), 'left': int(ctx.tiles_left),
