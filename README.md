@@ -27,11 +27,12 @@
 > 仍没有新的全量绝对基线，别和旧数字相减。更早的基线是样本不独立的旧口径。
 > **0.10.7（2026-12-15）口径修正**：`MeldContext.n_melds` 只数明副露（`state.n_open_melds`，暗杠不算）——暗杠后下一次吃 / 碰回到正确的那一格。
 > **0.10.8（2026-12-15）混全带补副露**：进度分子改 `_yao_groups(counts13) + _meld_yao_groups(melds)`（结构化副露逐组带幺算 1 组）；`_chanta_dead` 同时看副露——不带幺的副露组判死（中张碰 / 吃 234 / 中张暗杠 → 混全带 0）。
+> **0.10.9（2026-12-15）对对和改按和率口径加权枚数**：对子 = 加权枚数、明刻 = 5×(3·w)、暗刻 = 7×(3·w)（`TENPAI_KIND_WEIGHT` 15 档）；取全手得分最高的 5 个刻子/对子求和，30 分为满分 → `prog = min(1, Σtop5/30)`；后续 `_drop` 与口径 B 曲线不变。旧 `done/want` 与 `r` 阻力移除。
 
 | 项       | 值                                                                                                                                         |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 代码快照 | `开发记录.md` **0.10.8**；`all` 含 planner 和 `value` depth 1                                                                              |
-| 自测     | **1,713 项 / 26 文件**（`python run_tests.py`，约 20 秒）                                                                                  |
+| 代码快照 | `开发记录.md` **0.10.9**；`all` 含 planner 和 `value` depth 1                                                                              |
+| 自测     | **1,720 项 / 26 文件**（`python run_tests.py`，约 20 秒）                                                                                  |
 | 回归冒烟 | **四席全 `all` 的 40 半庄**（`quad.py --n 40 all all all all`）；引擎判非法 **0** / 决策层异常 **0**                                       |
 | 线上     | 0.10.7 已上线 ranked（日志 `线上日志/线上-0.10.7-ranked-2026-12-15.log`）；当前总战绩看 [riichi.dev/bots/775](https://riichi.dev/bots/775) |
 
@@ -70,7 +71,7 @@ tools/                 可以独立跑的脚本
   game/   corpus/      对局与基准 / 牌谱转换
   tune/   check/       扫参与标定 / 探针与四道闸
   live/   train/       线上壳（riichi.dev）/ 环境检查
-tests/                 自测，26 个文件 1,713 项（入口 `run_tests.py`）
+tests/                 自测，26 个文件 1,720 项（入口 `run_tests.py`）
 牌谱/                  人类语料 + 引擎生成的 mjai
   human_new/           **16,713 份天凤半庄 .mjlog = 当前语料**（读之前要先转写）
 牌谱真/                从人类语料抽 1,500 份转成的 mjai（标定、回放）
@@ -134,7 +135,7 @@ python tools\check\check_hand.py "22334455m234s234p" 3m ron
 python tools\check\build_table.py                 # 重建向听表（约 100 秒）
 
 # ── 四道闸（分开跑，run_tests 不含后三道） ──
-python run_tests.py                        # 自测：1,713 项 / 26 文件，约 20 秒
+python run_tests.py                        # 自测：1,720 项 / 26 文件，约 20 秒
 python tools\check\audit_docs.py           # 文档里的参数值 vs 代码默认值
 python tools\check\fmt_md_tables.py --check  # md 表格按显示宽度对齐，要 0 块待修
 python tools\check\audit_knobs.py --strict   # 新配置类有没有 `--set` 出口

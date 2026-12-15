@@ -2285,33 +2285,57 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                 out["清一色"] = c.chinitsu_extra
 
     # ── 对对和 ──
+    #: **2026-12-15 用户定新口径：按和率口径的「加权枚数」给每组打分。**
+    #:
+    #:     w_t  = riichi.tile_weight(t, seat_wind, round_wind)   # 和率标定的 15 档表
+    #:     对子 = 2·w_t           （2 张 × 该牌种的待牌权重）
+    #:     明刻 = 5·(张数·w_t)    （碰 / 大明杠 / 加杠，3 或 4 张）
+    #:     暗刻 = 7·(张数·w_t)    （手牌刻子 3 张；暗杠 4 张）
+    #:
+    #: 取全手**得分最高的 5 个刻子/对子**（4 面子 + 雀头）求和，**30 分为满分**：
+    #: `prog = min(1, Σ top5 / 30)`。之后仍走原来的 `_drop(prog, yaku_drop_k)` 与
+    #: 口径 B 曲线（30 分 → prog=1 → raw 顶到 x≥1 → 满分 28.20）。
+    #:
+    #: **旧口径整个换掉**：旧的是 `done/want`（刻子 3 张 + 对子 2 张，按张数）再
+    #: `done /= (1+0.35r)` 压一遍、`_r_of` 又把多余对子与中张刻子当「顺子阻力」——
+    #: 对对和最需要的对子/刻子反而被自己压，中段几乎没分。新口径里顺子根本不计分
+    #: （自然低），不再需要 `r` 那道阻力；对子按牌种加权，字牌/幺九对子（更容易
+    #: 碰成）的进度明显高于中张对子（五 0.734、四 0.892 vs 客风 2.188、三元 1.944）。
+    #:
+    #: 暗/明刻用结构化 `melds` 的 `kind` 分：`ankan` 暗刻；`pon` / `daiminkan` /
+    #: `kakan` 明刻；`chi` 不参与。**没传 `melds` 时**退回平铺 `meld_tiles` 的计数：
+    #: 同种 ≥3 张一律按明刻（分不出暗杠，只会少算不会多给）。手牌刻子（含 4 张）
+    #: 一律暗刻、只取 3 张。
     if c.toitoi and need > 0:
-        counts_pair = list(counts13)
-        for t in meld_tiles or ():
-            counts_pair[t] += 1
-        trips = sum(1 for n in counts_pair if n >= 3)
-        pairs = sum(1 for n in counts_pair if n == 2)
-        #: 分母是「凑成对对和还需要的牌数」：`need` 组刻子 3 张 + 雀头 2 张。
-        #: 分子是**已经站在这条路上的牌**——刻子 3 张，对子 2 张（碰一下就成刻子）。
-        #:
-        #: 用张数而不是「组数 / need」：后者在 `need=1` 时对子也能填满分母，
-        #: 会把「一对 + 一堆顺子」误判成「差一步对对」。
-        done = 3 * trips + 2 * pairs
-        want = 3 * need + 2
-        #: 手里顺子多的时候把这条路线压下去——对对和要的是刻子，顺子在那条路上
-        #: 是废牌。`_r_of` 数的是中张搭子（顺子/坎张），拿它当「顺子强度」的代理。
-        r = _r_of(counts13, need, c.pair_penalty, c.pair_extra)
-        if r > 0:
-            done *= 1.0 / (1.0 + 0.35 * r)
-        #: **不再加素材门禁。** 2026-12-10 那版按 `(刻子+对子)/need >= 0.6`
-        #: 硬切，非零率 97.4% → 53.4%，可区分度反而从 +0.753 掉到 +0.600
-        #: （`probe_grad_shape.py`）——被切掉的 44% 里混着「现在只有一两对、
-        #: 后来一路摸成对对和」的真可能性，而门禁分不出这两种。
-        #:
-        #: 用户 16:32 点破了正确的形状：「对对需要高非零率（但其中低分占比高，
-        #: 水滴样结构）」。所以改成 `_drop`：**人人有份，但绝大多数只拿到很小
-        #: 的分**。非零率保持 97% 以上，均值却只有满分的 1/5 左右。
-        prog = min(1.0, done / want)
+        from .riichi import tile_weight      # 局部导入：顶层 import 会和 rule 成环
+        _groups: list[float] = []
+        for t, n in enumerate(counts13):
+            if n >= 3:
+                _w = tile_weight(t, None, seat_wind, round_wind)
+                _groups.append(7.0 * 3 * _w)
+            elif n == 2:
+                _w = tile_weight(t, None, seat_wind, round_wind)
+                _groups.append(2.0 * _w)
+        if melds:
+            for m in melds:
+                _ts = list(m.get("tiles", ()) or ())
+                if not _ts or len(set(_ts)) != 1:
+                    continue                   # 吃/顺子不是刻子组
+                _w = tile_weight(_ts[0], None, seat_wind, round_wind)
+                if m.get("kind") == "ankan":
+                    _groups.append(7.0 * len(_ts) * _w)
+                else:
+                    _groups.append(5.0 * len(_ts) * _w)
+        elif meld_tiles:
+            _mc = [0] * 34
+            for t in meld_tiles:
+                _mc[t] += 1
+            for t, n in enumerate(_mc):
+                if n >= 3:
+                    _w = tile_weight(t, None, seat_wind, round_wind)
+                    _groups.append(5.0 * n * _w)   # 无结构化 melds：一律按明刻
+        _groups.sort(reverse=True)
+        prog = min(1.0, sum(_groups[:5]) / 30.0)
         _raw_t = c.toitoi * (_drop(prog, c.yaku_drop_k)
                              if c.yaku_grad else prog)
         out["对对和"] = _score("对对和", _raw_t, c)
