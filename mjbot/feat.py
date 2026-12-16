@@ -49,7 +49,8 @@ from .danger import (HALF5 as _HALF5, HALF_IN as _HALF_IN,
                      honor_danger)
 from .planner import rank_of as _rank_of
 from .potential import (YAKU_KEYS, current as _potential_current,
-                         dora_types, yaku_parts, yaku_total)
+                         dora_types, standard_beats_chiitoi,
+                         yaku_parts, yaku_total)
 from .rule import (DiscardOption, choose_from_options,
                    current as _rule_current, dora_set,
                    effective_tiles, kind_n, next_tile, tile_kind)
@@ -452,8 +453,9 @@ def _discard_options(state, counts: list[int], seen: list[int],
         # 形态和役种都看「打完这张之后」那 13 张，和 `eff` / `value` 同一个口径。
         #: `chiitoi_shape` 是七对子那条路线在形态层的价格（默认 0 = 只有面子手）。
         #: 它和 `PotentialConfig.chiitoi` 必须联合标定，见 `struct.structure_score`。
+        _pot = _potential_current()
         shp = structure_score(counts, need,
-                              chiitoi_pair=_potential_current().chiitoi_shape)
+                              chiitoi_pair=_pot.chiitoi_shape)
         #: **`menzu` 在这一行才拿到对的口径（2026-12-12，0.9.203 第 16 条）。**
         #: 原来它写在 `counts[tile] += 1` **之后**的 `common` 里——那时 `counts`
         #: 已经回到 14 张，同一决策点所有候选的拆法相同，`menzu` 恒等，`argmax`
@@ -482,7 +484,15 @@ def _discard_options(state, counts: list[int], seen: list[int],
                          chanta_dora=_chanta_dora,
                          hand_red_kinds=_red_after)
         _total = yaku_total(_yp)
-        _pscale = _potential_current().scale
+        #: 2026-12-16 用户口径：路线分走面子手（一般型之和 > 七对子）时，
+        #: 超出 2 的对子从形态分里扣 `excess_pair_penalty`（`struct.excess_pairs`
+        #: 吃面子手最优拆法剩下的 pair 组：顺子+搭子、成型一杯口都不算对子）。
+        #: 相等或七对子更高不罚；系数默认 0 = 逐位不变。
+        if _pot.excess_pair_penalty and standard_beats_chiitoi(_yp):
+            shp = structure_score(
+                counts, need, chiitoi_pair=_pot.chiitoi_shape,
+                excess_pair_penalty=_pot.excess_pair_penalty)
+        _pscale = _pot.scale
         yak = _total if _pscale == 1.0 else _total * _pscale
         yak_split = tuple(_yp[k] for k in YAKU_KEYS)
         #: 留退路：此刻 `counts` 正是**打完这张之后的 13 张**，数一下里面有几张

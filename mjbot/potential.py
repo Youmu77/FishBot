@@ -153,6 +153,19 @@ class PotentialConfig:
     #: 两者都在为「对子数 → 路线价值」定价，系数谁大谁小会互相改写排序。
     #: 单独扫任何一个，另一个都会把它抵消掉。
     chiitoi_shape: float = 0.0
+    #: **成型面子路线的多余对子惩罚**（2026-12-16 用户口径；先落旋钮、待标定）。
+    #:
+    #: 每个「超出的对子」从 `struct.structure_score` 的**原始分**里扣这么多
+    #: （之后仍乘 `Weights.struct=0.7122`）。**不是**上面的 `pair_penalty`
+    #: （那是 r 的雀头罚分，两回事）。
+    #:
+    #: 触发：`yaku_parts` 的「一般型之和」>「七对子」分项（`yaku_total` 的路线
+    #: 分走面子手/一般型，不是七对子；相等或七对子更高不罚）。对子数用
+    #: `struct.excess_pairs`：**面子手最优拆法里剩下的 pair 组数**——33445
+    #: =345+34、6778=678+67、成型一杯口 223344 都不算对子；超过 2 的部分
+    #: 每个对子扣 `excess_pair_penalty`。0.0 = 关（默认，行为逐位不变）；
+    #: 扫参写 `--set potential.excess_pair_penalty=...`。
+    excess_pair_penalty: float = 0.0
     #: 七对子的**进度表**：索引 = 对子数（0~6），值 = 进度（6 对 = 1.0，即听牌）。
     #:
     #: **用户 2026-12-12 定的比例：3 / 4 / 5 / 6 对 ≈ 1 : 5 : 35 : 350。**
@@ -1441,6 +1454,16 @@ def _r_of(counts13, need: int, penalty: float, pair_extra: float = 0.6) -> float
     return _r_cached(tuple(counts13), need, penalty, pair_extra)
 
 
+def general_total(parts: dict[str, float]) -> float:
+    """`yaku_parts` 的「一般型之和」：除国士 / 七对子外的全部分项之和。"""
+    return sum(v for k, v in parts.items() if k not in ("国士", "七对子"))
+
+
+def standard_beats_chiitoi(parts: dict[str, float]) -> bool:
+    """路线分是否「面子手（一般型）高于七对子」：严格大于才算（2026-12-16）。"""
+    return general_total(parts) > parts.get("七对子", 0.0)
+
+
 def yaku_total(parts: dict[str, float]) -> float:
     """`yaku_parts` 的**潜力总分**：三路线互斥取最高（2026-12-16 用户定）。
 
@@ -1454,7 +1477,7 @@ def yaku_total(parts: dict[str, float]) -> float:
     一般型内部（如 混老头 + 混全带）仍按原口径叠加。只改总分这一层，
     `yaku_parts` 返回的分项原样不动（分项是标定 / 日志用的）。
     """
-    general = sum(v for k, v in parts.items() if k not in ("国士", "七对子"))
+    general = general_total(parts)
     return max(parts.get("国士", 0.0), parts.get("七对子", 0.0), general)
 
 

@@ -624,6 +624,50 @@ def test_on_corpus(path=None):
     check("没有异常、没有越界", bad, [])
 
 
+def test_excess_pair_penalty():
+    """2026-12-16：多余对子惩罚接在 `feat._discard_options` 上（路线门控 + struct）。
+
+    触发样例：E/S/P 三个孤立对子 + 234m + 567m + 8s，打 9p 后一般型 50.3 >
+    七对子 0.001，超 1 对 → 罚 0.5 时 shape 2.4 → 1.9。不触发样例：6 对子无顺子，
+    打 7p 后七对子 16.17 > 一般型 12.36（超 4 对也不该罚）→ shape 保持 4.0。
+    """
+    print("\n【2026-12-16：多余对子惩罚接线（路线门控 + 结构对子）】")
+    from mjbot import potential, rule
+    from mjbot.rule import current as _rule_current, score_option
+
+    def _opt_shape(tehai, draw, tile):
+        s = fresh(tehai)
+        s.apply({"type": "tsumo", "actor": 0, "pai": draw})
+        f = extract(s)
+        return {o.tile: o.shape for o in f.self.options}[to_id(tile)]
+
+    h = ["E", "E", "S", "S", "P", "P",
+         "2m", "3m", "4m", "5m", "6m", "7m", "8s"]
+    h2 = ["1m", "1m", "2p", "2p", "9m", "9m", "4s", "4s",
+          "6s", "6s", "9p", "9p", "5m"]
+    base = _opt_shape(h, "9p", "9p")
+    base2 = _opt_shape(h2, "7p", "7p")
+    old = potential.current()
+    potential.configure(excess_pair_penalty=0.5)
+    try:
+        pen = _opt_shape(h, "9p", "9p")
+        pen2 = _opt_shape(h2, "7p", "7p")
+        s = fresh(h)
+        s.apply({"type": "tsumo", "actor": 0, "pai": "9p"})
+        f = extract(s)
+        best = min(f.self.options,
+                   key=lambda o: (-score_option(o, _rule_current()),
+                                  o.tile, o.is_red))
+        rule_pick = rule.choose_dahai(s)
+    finally:
+        potential.configure(cfg=old)
+    check("一般型 > 七对子 + 超 1 对：shape 2.4 → 1.9（扣 0.5）",
+          round(base - pen, 9), 0.5)
+    check("七对子分更高：超 4 对也不罚（shape 不变）", pen2, base2)
+    check("兜底路径 rule.choose_dahai 与主路径同选 9p（惩罚开启）",
+          rule_pick, best.tile)
+
+
 if __name__ == "__main__":
     #: **整份测试按 `pool_k=0` 跑**（2026-12-13）。默认 `Weights()` 的半径是 2，
     #: 池子里会多出向听更差的候选，`test_banned_kuikae` 那类「候选恰好 N 个」
@@ -636,6 +680,7 @@ if __name__ == "__main__":
     try:
         test_tenpai()
         test_keep_safe()
+        test_excess_pair_penalty()
         test_fourteen_not_used()
         test_genbutsu_and_suji()
         test_river_separate()

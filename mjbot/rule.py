@@ -27,10 +27,11 @@ import os
 from dataclasses import dataclass, replace
 
 from .potential import (current as potential_current,
-                        dora_types, yaku_value)
+                        dora_types, standard_beats_chiitoi,
+                        yaku_parts, yaku_value)
 from .shape import shanten, shanten_split, standard_shanten, winning_tiles
 from .struct import _cached, structure_score
-from .tiles import Z_START, counts_of
+from .tiles import Z_START, counts_of, dora_from
 
 
 # ── 宝牌 ────────────────────────────────────────────────────────
@@ -1055,7 +1056,9 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
                  seat_wind: int | None = None,
                  round_wind: int | None = None,
                  meld_tiles=(),
-                 melds=None) -> int:
+                 melds=None,
+                 chanta_dora=None,
+                 hand_red_kinds=None) -> int:
     """在 hand 的计数表里挑一张打。返回牌的种类 id。
 
     这是纯函数，不碰 state——因为有两处要共用它：
@@ -1121,6 +1124,7 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
     #: 下界，而不同向听的 `effective` 不可比（池里 2 向听的 15 枚「看起来」
     #: 比 1 向听的 8 枚多）。所以 `pool_k > 0` 时一律关早停。
     pure = weights.is_pure_eff() and not pool_k
+    _pot = potential_current()
     best_key = None
     best_tile = None
     best_eff = None
@@ -1128,6 +1132,14 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
         # `kind_n` 要看**打之前**的 14 张（对子要算进去），所以得在 `-= 1` 之前。
         gap = kind_n(tile, counts)
         counts[tile] -= 1
+        #: 和 `feat._discard_options` 同口径的副露组数 / 混全带两入参
+        #: （2026-12-16：兜底路原来只按 `meld_tiles//3` 推、也不传下面两个，
+        #: 加杠时组数会多算、混全带路线分不同，会让两路的路线门控分叉）。
+        _n_melds = len(melds) if melds is not None else len(meld_tiles) // 3
+        _red_after = hand_red_kinds
+        if (_red_after is not None and counts[tile] == 0
+                and tile in _red_after):
+            _red_after = _red_after - {tile}
         # `base` 必须传**这张牌自己的**向听（`s0`），不能传 `best_s`：
         # `effective_tiles` 数的是「摸到能降到 base 以下的牌还剩几张」，池里各
         # 候选向听不同，共用同一个 base 会让「比最优差一向听」的候选数出一批
@@ -1140,7 +1152,7 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
         # 形态和役种必须在 `counts` 还是 13 张的时候算——`+= 1` 之后就变回
         # 14 张，`structure_score` 张数对不上会直接返回 0，白算。
         shp = (structure_score(counts, need,
-                               chiitoi_pair=potential_current().chiitoi_shape)
+                               chiitoi_pair=_pot.chiitoi_shape)
                if weights.struct else 0.0)
         #: 成型面子数：**打完之后的 13 张**口径，和 `feat` 路、`fit_discard` 一致
         #: （2026-12-12，0.9.203 第 16 条——这条路原来根本不填 `menzu`，恒 0）。
@@ -1159,13 +1171,30 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
         #: 之后在陡峭段被放大，141 个决策点里有 3 个翻转（`test_feat` 那条
         #: 「两条路必须一致」抓到的）。
         yak = (yaku_value(counts, meld_tiles,
-                           n_melds=len(meld_tiles) // 3,
+                           n_melds=_n_melds,
                            seat_wind=Z_START + seat_wind if seat_wind is not None else Z_START,
                            round_wind=Z_START + round_wind if round_wind is not None else Z_START,
                            melds=melds,
                            dora=yaku_dora if yaku_dora is not None else dora,
-                           turn=turn)
+                           turn=turn, chanta_dora=chanta_dora,
+                           hand_red_kinds=_red_after)
                if weights.yaku else 0.0)
+        #: 2026-12-16 多余对子惩罚（和 `feat._discard_options` 主路径同口径）：
+        #: 一般型之和 > 七对子时才罚；兜底路只在这个系数非 0 时多算一次分项，
+        #: 默认 0 = 不多花这笔钱、行为逐位不变。
+        if weights.struct and _pot.excess_pair_penalty:
+            _yp = yaku_parts(
+                counts, meld_tiles, n_melds=_n_melds,
+                seat_wind=(Z_START + seat_wind if seat_wind is not None else Z_START),
+                round_wind=(Z_START + round_wind if round_wind is not None else Z_START),
+                melds=melds,
+                dora=yaku_dora if yaku_dora is not None else dora,
+                turn=turn, chanta_dora=chanta_dora,
+                hand_red_kinds=_red_after)
+            if standard_beats_chiitoi(_yp):
+                shp = structure_score(
+                    counts, need, chiitoi_pair=_pot.chiitoi_shape,
+                    excess_pair_penalty=_pot.excess_pair_penalty)
         counts[tile] += 1
 
         # 打分走 `score_option`，和特征层那条路是同一份逻辑——两处各写一遍，
@@ -1215,4 +1244,8 @@ def choose_dahai(state, weights: Weights | None = None) -> int:
         meld_tiles=[t for m in state.melds[me] for t in m["tiles"]],
         # 结构版同一批副露，只给三暗刻 / 四暗刻——那两个要 `kind`。
         melds=list(state.melds[me]),
+        #: 2026-12-16 补：和 `feat._discard_options` 同口径的混全带两入参。
+        chanta_dora=(dora_from(state.dora_markers[0])
+                     if state.dora_markers else None),
+        hand_red_kinds=set(state.hand_red_kinds),
     )

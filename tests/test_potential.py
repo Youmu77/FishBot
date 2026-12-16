@@ -29,6 +29,7 @@ from mjbot.potential import (PotentialConfig, _WHOLE_HAND_YAKU, _YAKU_HAN,  # no
                             _time_ok, _yao_groups, dora_types, han_split,
                             lost_han_if_opened, open_han_if_opened,
                             open_yaku_progress, _whole_yaku_blocked,
+                            general_total, standard_beats_chiitoi,
                             yaku_parts, yaku_total, yaku_value)
 from mjbot.tiles import counts_of, to_id                  # noqa: E402
 
@@ -1653,6 +1654,24 @@ def main() -> int:
     check("A3：一般型之和 > 国士 80.10（总分取一般型，不再与国士相加）",
           _pA3["国士"] < sum(v for k, v in _pA3.items() if k not in ("国士", "七对子")),
           True)
+
+    # ── 2026-12-16：多余对子惩罚的路线门控（一般型严格 > 七对子才触发） ──
+    print("\n【2026-12-16：多余对子惩罚的路线门控】")
+    check("一般型之和 = 除国士 / 七对子外的全部分项之和",
+          general_total({"国士": 80.0, "七对子": 2.0, "断幺": 3.0, "平和": 2.0}),
+          5.0)
+    check("一般型严格大于七对子 → 触发",
+          standard_beats_chiitoi({"断幺": 3.0, "七对子": 2.0}), True)
+    check("相等不触发（要求严格大于）",
+          standard_beats_chiitoi({"断幺": 2.0, "七对子": 2.0}), False)
+    check("七对子更高 → 不触发",
+          standard_beats_chiitoi({"七对子": 2.0, "断幺": 1.0}), False)
+    check("空 parts 不触发", standard_beats_chiitoi({}), False)
+    check("国士不并入一般型；一般型 1.0 ≤ 七对子 1.5 → 不触发",
+          standard_beats_chiitoi({"国士": 80.0, "断幺": 1.0, "七对子": 1.5}),
+          False)
+    check("默认 excess_pair_penalty = 0.0（未标定前不生效）",
+          PotentialConfig().excess_pair_penalty, 0.0)
 
     # ── 2026-12-16 v1.0.7：无曲线役的阻力只数线外结构 ──
     print("\n【2026-12-16 v1.0.7：无曲线役线外阻力（只计线外搭子/对子/顺子刻子/宝牌）】")

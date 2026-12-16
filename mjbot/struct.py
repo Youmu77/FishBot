@@ -160,7 +160,36 @@ def _pair_count(counts) -> int:
     return sum(1 for c in counts if c == 2 or c == 4)
 
 
-def structure_score(counts, need: int = 4, chiitoi_pair: float = 0.0) -> float:
+@lru_cache(maxsize=1 << 16)
+def _structural_pairs(key: tuple[int, ...], need: int) -> int:
+    """面子手最优拆法里剩下的 `pair` 组数（供 `excess_pairs` 用）。
+
+    `cap = need + 2`：`_cached` 的 need+1 只够结构分用，会把 6 对子截成 5 对；
+    多留两格让 13 张最多 6 对都数得到。
+    """
+    _melds, _score, groups = _dfs(list(key), 0, 0, 0, need + 2)
+    return sum(1 for g in groups if g[0] == "pair")
+
+
+def excess_pairs(counts, need: int = 4, free: int = 2) -> int:
+    """结构性「多余对子」数：超过 `free` 的部分（2026-12-16 用户口径修订）。
+
+    **不在 counts 上直接数 c==2/4**，而是吃面子手最优拆法（`_dfs`：先比面子数、
+    再比搭子分）剩下的 `pair` 组数。这样「顺子 + x」的形状不再误罚：
+
+        33445m = 345m 顺子 + 34m 两面 → 0 个对子
+        6778m  = 678m 顺子 + 67m 两面 → 0 个对子
+        223344m = 两组相同顺子（成型一杯口） → 0 个对子
+
+    6 对子无顺子的手牌仍能数到 6 对（`_dfs` 的 `cap=need+2`）。四张同种由
+    拆法决定：能当刻子（或顺子）用掉就不算对子，不再固定按 `c==4` 算 1 对。
+    副露（`need<4`）时同样按面子手拆法数手上剩下的牌。
+    """
+    return max(0, _structural_pairs(tuple(counts), need) - free)
+
+
+def structure_score(counts, need: int = 4, chiitoi_pair: float = 0.0,
+                    excess_pair_penalty: float = 0.0) -> float:
     """这一手牌（`3*need+1` 张）的形态分。越大越好。
 
     `chiitoi_pair`：**每个对子的七对子加分**，只对 `need == 4`（门清）生效。
@@ -188,10 +217,18 @@ def structure_score(counts, need: int = 4, chiitoi_pair: float = 0.0) -> float:
     再被 `chiitoi_run_damp` 按顺子强度压）。这个参数是**同一个变量的第二个
     价格**，两个系数谁大谁小会互相改写排序——单独扫一个会被另一个抵消。
     见 `开发记录.md` 0.9.178 和 `参数语义.md`。
+
+    `excess_pair_penalty`：每个「超出的对子」从形态分里扣多少（原始分，和
+    对子的 0.8 同一量纲；之后还会乘 `Weights.struct`）。按 `excess_pairs`
+    （面子手最优拆法剩下的 pair 组；顺子+搭子拆掉的不算），再取超过 2 的部分。**只在一般型路线分 > 七对子分项
+    时由调用方传入非零值**（2026-12-16 用户口径），本函数不碰 `yaku_parts`；
+    默认 0 = 不改旧口径。扣后允许为负，不再夹下限。
     """
     if sum(counts) != 3 * need + 1:
         return 0.0
     _melds, base, _groups = _cached(tuple(counts), need)
     if chiitoi_pair and need == 4:
         base += chiitoi_pair * _pair_count(counts)
+    if excess_pair_penalty:
+        base -= excess_pair_penalty * excess_pairs(counts)
     return base
