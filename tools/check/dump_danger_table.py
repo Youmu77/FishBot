@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from mjbot.danger import (CAP, CURVES, HALF5, HALF_IN, HALF_OUT, HONOR,
-                          NORM, NO_SUJI, ONE_SUJI, TURN_WEIGHT, danger_of,
-                          honor_danger, raw)
+                          MN_FIX, NORM, NO_SUJI, ONE_SUJI, TURN_WEIGHT,
+                          WALL_FAR, WALL_NEAR, danger_of, honor_danger, raw)
 from mjbot.rule import KIND_NAMES
 
 COLS = (0, 3, 6, 9, 12, 15, 18, 20)
@@ -97,7 +97,44 @@ def main() -> int:
     add("同一 m 下 n 越大越危险（m=2：n=1 2.19% → n=2 4.81%）。")
     add("")
 
-    add("## 五、归一化后的量纲（给 `danger_cap` 用）")
+    add("## 五、数字牌 (m, n, 壁) 修正（2026-12-16 全量拟合）")
+    add("")
+    add("`danger_of(kind, state, z, m, n, v1, v2)` 在 z 曲线上再乘三张表：")
+    add("`base × MN_FIX[(state, k, n)] × WALL_NEAR[(state, kind)][v1] × WALL_FAR[(state, kind)][v2]`，")
+    add("最后仍夹到 `[0, CAP]`。`m = seen + own`（已见合计，含自己手牌），`n = own`（自己手牌枚数），")
+    add("`k = m − n`（场上可见，不含自己手牌）。`m ≥ 4` 直接返回 0（四张全见 / 自己手里第 4 张：")
+    add("剩余 0 张，不可能再被和出）。`n = 0` 或缺 m/n 参数 → 旧口径（只取 z 曲线）。")
+    add("")
+    add("`v1` = 同花色紧邻 x±1 的可见合计，`v2` = 隔一 x±2 的可见合计（均含自己手牌，边界只算存在的一侧）。")
+    add("一筋的 `WALL_FAR` 多数 > 1：筋已经排除两面，隔一壁只剩信息量副作用（专栏「筋与壁干涉」）；")
+    add("`WALL_FAR[0]` 不一定是 1（IPF 归一固定 `WALL_NEAR[0] = 1`）。")
+    add("")
+    add("### 枚数修正 MN_FIX（行 = 筋状态，列 = (k, n)）")
+    add("")
+    mn_cols = [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (2, 1)]
+    add("| 状态 | " + " | ".join(f"k={k},n={n}" for k, n in mn_cols) + " |")
+    add("|---|" + "---|" * len(mn_cols))
+    for st, label in ((NO_SUJI, "无筋"), (ONE_SUJI, "一筋"), (HALF_OUT, "半筋·外"),
+                      (HALF_IN, "半筋·内"), (HALF5, "半筋5")):
+        add(_row(label, [f"{MN_FIX[(st, k, n)]:.4f}" if (st, k, n) in MN_FIX else "—"
+                         for k, n in mn_cols]))
+    add("")
+    add("### 壁修正 WALL_NEAR（紧邻 x±1）/ WALL_FAR（隔一 x±2）")
+    add("")
+    add("| 状态 | 牌种 | 表 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |")
+    add("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    st_labels = ((NO_SUJI, "无筋"), (ONE_SUJI, "一筋"), (HALF_OUT, "半筋·外"),
+                 (HALF_IN, "半筋·内"), (HALF5, "半筋5"))
+    for st, st_label in st_labels:
+        for kind in range(1, 10):
+            for tname, tab in (("紧邻", WALL_NEAR), ("隔一", WALL_FAR)):
+                vals = tab.get((st, kind))
+                if vals is None:
+                    continue
+                cells = [f"{v:g}" for v in vals] + ["—"] * (9 - len(vals))
+                add("| " + " | ".join([st_label, KIND_NAMES[kind], tname] + cells) + " |")
+    add("")
+    add("## 六、归一化后的量纲（给 `danger_cap` 用）")
     add("")
     add("| 情形 | 归一化值 |")
     add("|---|---|")
@@ -134,9 +171,9 @@ def main() -> int:
         f"（{un_v * 10:.1f}% → {un_v / NORM:.2f}）。"
         "被切掉的尾巴很少（候选的 ~0.1%）。")
     add("")
-    add("## 六、这张表**没有**包含的")
+    add("## 七、这张表**没有**包含的")
     add("")
-    add("- **壁（剩余枚数）**：逐牌的事实，摊不进这张表。")
+    add("- **壁与剩余枚数**已并入第五节（`MN_FIX` / `WALL_NEAR` / `WALL_FAR`）；上面的一~四节只是底表。")
     add("- **字牌的 z/巡目**：字牌只按 kind×m×n；数牌才带 z。")
     add("- **对方打点/役种**、**读牌**：都不在 `danger()` 里。")
     add("")

@@ -219,9 +219,17 @@ class OppView:
     def danger(self, tile: int) -> float:
         """这张牌对这位对手的危险度（归一化，1.0 ↔ 12.8% 放铳率）。
 
-        数字牌：`danger.CURVES[(牌种, 筋状态)]`，位置参数
-        `z = n_suji_passed + TURN_WEIGHT × n_dahai`。筋状态有无筋、一筋、
-        半筋·外侧通过（4 的 1-4 / 6 的 6-9）、半筋·内侧通过、半筋 5（合并）。
+        数字牌：`danger.CURVES[(牌种, 筋状态)]` 的
+        `z = n_suji_passed + TURN_WEIGHT × n_dahai` 曲线，再乘 2026-12-16 起的
+        剩余牌修正（`danger.MN_FIX` / `WALL_NEAR` / `WALL_FAR`）：
+
+        * `m` = `seen` + 自己手牌 `own` 的该牌合计，`n` = 自己手牌枚数；
+          `m−n`（场上可见）进 `MN_FIX`；`m ≥ 4`（第 4 张在自己手里 / 四张全见）→ 0。
+        * `v1` / `v2` = 同花色紧邻 x±1 / 隔一 x±2 的可见合计（`seen`+`own`，边界
+          只算存在的一侧）。
+        * 筋状态有无筋、一筋、半筋·外侧通过（4 的 1-4 / 6 的 6-9）、半筋·内侧通过、
+          半筋 5（合并）。
+
         字牌：经 `danger.honor_danger(tile_kind(自风, 场风), m, n)` 查表，其中
         m = 已出现枚（`seen` + 自己手牌 `own`）、n = 自己手牌枚数；不进 z；
         m=4 暂记 0（`danger.HONOR` 只作原始值表/拟合展示）。
@@ -250,8 +258,27 @@ class OppView:
                 state = _HALF_OUT if low == 6 else _HALF_IN
             else:
                 state = _HALF5
+        # 同花色邻牌可见合计（含自己手牌；边界该侧不贡献）—— v1 紧邻 x±1、v2 隔一 x±2。
+        own = self.own
+        seen = self.seen
+        n_own = own[tile] if len(own) > tile else 0
+        m = n_own + (seen[tile] if len(seen) > tile else 0)
+        r0 = tile % 9
+        suit_base = tile - r0
+        v1 = v2 = 0
+        for dr in (-1, 1):
+            if 0 <= r0 + dr < 9:
+                u = suit_base + r0 + dr
+                v1 += ((seen[u] if len(seen) > u else 0)
+                       + (own[u] if len(own) > u else 0))
+        for dr in (-2, 2):
+            if 0 <= r0 + dr < 9:
+                u = suit_base + r0 + dr
+                v2 += ((seen[u] if len(seen) > u else 0)
+                       + (own[u] if len(own) > u else 0))
         return danger_of(kind, state,
-                         self.n_suji_passed + TURN_WEIGHT * self.n_dahai)
+                         self.n_suji_passed + TURN_WEIGHT * self.n_dahai,
+                         m=m, n=n_own, v1=v1, v2=v2)
 
 
 @dataclass

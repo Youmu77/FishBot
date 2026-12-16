@@ -12,9 +12,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mjbot.danger import (CAP, HALF5, HALF_IN, HALF_OUT, HONOR, NO_SUJI,
-                          NORM, ONE_SUJI, TURN_WEIGHT, danger_of,
-                          honor_danger, raw)
+from mjbot.danger import (CAP, HALF5, HALF_IN, HALF_OUT, HONOR, MN_FIX,
+                          NO_SUJI, NORM, ONE_SUJI, TURN_WEIGHT, WALL_FAR,
+                          WALL_NEAR, danger_of, honor_danger, raw)
 from mjbot.feat import extract
 from mjbot.state import GameState
 
@@ -73,6 +73,42 @@ def main() -> int:
           danger_of(5, NO_SUJI, 99), danger_of(5, NO_SUJI, 20))
     check("TURN_WEIGHT 是 0.3", TURN_WEIGHT, 0.3)
 
+    print("\n【数字牌 (m, n, 壁) 修正：2026-12-16 全量拟合】")
+    check("带修正：m1n1,v1=v2=0 = base × MN_FIX × 两张壁表的 v=0 格",
+          round(danger_of(5, NO_SUJI, 10, m=1, n=1, v1=0, v2=0), 6),
+          round(min(CAP, raw(5, NO_SUJI, 10) / NORM
+                    * MN_FIX[(NO_SUJI, 0, 1)]
+                    * WALL_NEAR[(NO_SUJI, 5)][0]
+                    * WALL_FAR[(NO_SUJI, 5)][0]), 6))
+    check("场上可见多 1 张 → 更安全（无筋 5 号 @z10：m2n1 < m1n1）",
+          danger_of(5, NO_SUJI, 10, m=2, n=1, v1=0, v2=0) <
+          danger_of(5, NO_SUJI, 10, m=1, n=1, v1=0, v2=0), True)
+    check("同 m 下自己手牌越多略危险（m=2：n=2 > n=1）",
+          danger_of(5, NO_SUJI, 10, m=2, n=2, v1=0, v2=0) >
+          danger_of(5, NO_SUJI, 10, m=2, n=1, v1=0, v2=0), True)
+    check("m=4（四张全见 / 自己手里第 4 张）→ 0",
+          danger_of(5, NO_SUJI, 10, m=4, n=1, v1=0, v2=0), 0.0)
+    check("m=4 不管 n（n=4 也 0）",
+          danger_of(5, NO_SUJI, 10, m=4, n=4, v1=0, v2=0), 0.0)
+    check("紧邻壁 v1 越大越安全（5 号/无筋/m1n1）",
+          danger_of(5, NO_SUJI, 10, m=1, n=1, v1=0, v2=0) >
+          danger_of(5, NO_SUJI, 10, m=1, n=1, v1=4, v2=0) >
+          danger_of(5, NO_SUJI, 10, m=1, n=1, v1=8, v2=0), True)
+    check("隔一壁 v2 越大越安全（5 号/无筋/m1n1）",
+          danger_of(5, NO_SUJI, 10, m=1, n=1, v1=0, v2=0) >
+          danger_of(5, NO_SUJI, 10, m=1, n=1, v1=0, v2=4) >
+          danger_of(5, NO_SUJI, 10, m=1, n=1, v1=0, v2=8), True)
+    check("n=0（自己手里没有这张）回退旧口径",
+          danger_of(5, NO_SUJI, 10, m=2, n=0, v1=4, v2=4),
+          danger_of(5, NO_SUJI, 10))
+    check("越界 v 夹到表的末格",
+          danger_of(5, NO_SUJI, 10, m=1, n=1, v1=99, v2=99),
+          danger_of(5, NO_SUJI, 10, m=1, n=1, v1=8, v2=8))
+    check("所有带修正的值都不超过 CAP",
+          max(danger_of(k, st, z, m=1, n=1, v1=0, v2=0)
+              for k in range(1, 10) for st in (NO_SUJI, ONE_SUJI)
+              for z in (0, 5, 10, 15, 20)) <= CAP, True)
+
     print("\n【字牌：kind 11~15 × m 已出现枚（含自己手牌）× n 自己手牌枚】")
     check("客风 m1n1 < 场风 m1n1 < 自风 m1n1",
           honor_danger(11, 1, 1) < honor_danger(13, 1, 1) < honor_danger(12, 1, 1),
@@ -112,9 +148,16 @@ def main() -> int:
     check("seen 里 4m 有 1 张可见", o.seen[3], 1)
     check("见到的 1p 宝牌指示牌也进了 seen", o.seen[9], 1)
     check("n_dahai 是自己已打出的张数（此时 0）", o.n_dahai, 0)
-    check("数字牌 z = n_suji_passed + 0.3×n_dahai",
+    check("数字牌 z 曲线 × m,n,壁 修正（danger_of 同参）",
           o.danger(4),
-          danger_of(5, NO_SUJI, o.n_suji_passed + TURN_WEIGHT * o.n_dahai))
+          danger_of(5, NO_SUJI, o.n_suji_passed + TURN_WEIGHT * o.n_dahai,
+                    m=o.seen[4] + o.own[4], n=o.own[4],
+                    v1=o.seen[3] + o.own[3] + o.seen[5] + o.own[5],
+                    v2=o.seen[2] + o.own[2] + o.seen[6] + o.own[6]))
+    own4 = [0] * 34; own4[4] = 1
+    seen4 = [0] * 34; seen4[4] = 3
+    o_m4 = replace(o, own=tuple(own4), seen=tuple(seen4))
+    check("OppView：自己手里第 4 张（m=4）→ 0", o_m4.danger(4), 0.0)
 
     s.n_dahai[0] = 10
     o10 = extract(s).opps[0]
@@ -122,7 +165,10 @@ def main() -> int:
           o10.danger(4) > o.danger(4), True)
     check("turn 的权重确实是 0.3（z=2+3=5）",
           round(o10.danger(4), 6),
-          round(danger_of(5, NO_SUJI, o.n_suji_passed + 3.0), 6))
+          round(danger_of(5, NO_SUJI, o.n_suji_passed + 3.0,
+                          m=o10.seen[4] + o10.own[4], n=o10.own[4],
+                          v1=o10.seen[3] + o10.own[3] + o10.seen[5] + o10.own[5],
+                          v2=o10.seen[2] + o10.own[2] + o10.seen[6] + o10.own[6]), 6))
 
     print("  ——字牌走 kind/m/n——")
     base = replace(o, safe=frozenset(), suji_passed=frozenset(), n_dahai=0,
