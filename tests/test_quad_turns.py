@@ -11,7 +11,8 @@
 3. `quad.aggregate_turn_probe`：全局样本数 / 均值（和牌 = 三类合计）、种子级两两
    配对差符号 `j − i` 与 `t_stat(d, 0)`、缺失种子跳过并报配对种子数、同种子同配置
    跨场先求均值、配置 / 座位映射。
-4. `quad.render_turn_probe`：单独一节、四档标签、配对种子数、口径与判据说明。
+4. `quad.render_turn_probe`：单独一节、四档标签、表头「平均立直巡目 / 平均和牌巡目」、
+   配对种子数、口径与判据说明。
 5. `quad.work`：`--turns` 时取一次日志并只回传每座样本（不含 `mjai_log`），
    旧 2 / 3 元组仍兼容，`--yaku` 与 `--turns` 同开只取一次日志。
 6. 主表「打点」列：`SIDE` 含 `win_pts`、平均打点公式与 `wins=0` 边界、
@@ -468,6 +469,14 @@ def test_render_turn_probe():
     ):
         check(f"输出行：{line}", line in lines, True)
     text = "\n".join(lines)
+    check("全部事件样本表列名：平均立直巡目 / 平均和牌巡目",
+          "| # | 配置 | 立直样本 | 平均立直巡目 | 和牌样本 | 平均和牌巡目 |"
+          in lines, True)
+    check("旧列名「立直均巡 / 和牌均巡」不再出现",
+          ("立直均巡" in text or "和牌均巡" in text), False)
+    check("配对表列名保持不变",
+          "| 对比 | 立直差 (j−i) | t | 配对种子 | 和牌差 (j−i) | t | 配对种子 |"
+          in lines, True)
     check("注明自摸含本次、荣和取上次摸牌",
           "自摸含本次，荣和取上次摸牌" in text, True)
     check("注明和牌取三类合计", "立直+副露+门清合计" in text, True)

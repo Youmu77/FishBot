@@ -67,6 +67,14 @@
 无空格，门清 0 也写 `N（0）`，例 `399（260）`）。此模式**不打印**旧的 `split_open`
 分列役种表与「食い下がり六役」拆表（信息已并入每组表）；不开时输出与以前逐字一致。
 
+**`--yaku-merged-pct`（2026-12-17 补）**：隐含 `--yaku`（要统计才有役种数）。
+只输出一张「门清 + 副露，不区分」的役种合并百分比表（`yaku_report.merged_pct_lines`）：
+单元格 = 该配置该役合并达成次数 ÷ 该配置和了次数 wins × 100%（3 位小数），
+`合计` 列按所有配置次数合计 ÷ 所有配置 wins 合计池化；`wins=0` 记 `—`，计数 0 记
+`0.000%`。不输出门清 / 副露拆分表与「食い下がり六役」拆分表，役名不带后缀。
+与 `--yaku` / `--yaku-by-group` 互斥（中文 `SystemExit`）；与 `--turns` 可同开。
+不开时旧输出不变。
+
 **`--behaviour`（2026-12-15 补）**：副露 / 对局行为画像。全桌四格合并的「每局副露
 ≥1/≥2/≥3」（= 主表 `满1/满2/满3`；只数 pon/chi/daiminkan，不含暗杠/加杠）、每局鸣牌 /
 立直、和了 / 放铳局占比；并按种子级配对给这些指标的 a / b 主效应、交互项与两两差。
@@ -75,7 +83,8 @@
 **`--turns`（2026-12-17 补）**：巡目探针。worker 内用
 `probe_turn.scan_events_by_seat` 解析 `mjai_log`（不把整份日志带回主进程），再按
 `seat_cfg` 把每座样本归到该座配置。主进程单独打一节：按配置统计全部立直 / 和牌
-（立直+副露+门清合计）事件的样本数与均值，并做种子级两两配对差 `j − i`（先对
+（立直+副露+门清合计）事件的样本数与均值（「全部事件样本」表两列为
+「平均立直巡目」「平均和牌巡目」），并做种子级两两配对差 `j − i`（先对
 「该种子、该配置」的 4 场事件求均值再相减；两档该种子都有样本才计入，缺失跳过）。
 口径同 `probe_turn.py`：巡目 = 该家本局 `tsumo` 次数（自摸含本次、荣和取上次摸牌）。
 与 `--behaviour` 独立、可同开；`|t| > 2` 才分得开，这是行为画像，不替代战绩判据。
@@ -118,7 +127,8 @@ from dataclasses import replace   # noqa: E402
 import knobs                      # noqa: E402  （tools/game，上面已在 path 里）
 from duel import CONFIGS, _cfg, _reward, _TIER_LAYERS, _YAKU_TIERS    # noqa: E402
 from stats import mean_se, t_pair, t_stat   # noqa: E402  （同目录 stats.py）
-from yaku_report import group_lines, label_of  # noqa: E402  （同目录 yaku_report.py）
+from yaku_report import (group_lines, label_of,  # noqa: E402  （同目录 yaku_report.py）
+                         merged_pct_lines)
 
 SIDE = ("rank", "score", "wins", "deals", "riichis", "melds", "kans", "win_pts")
 
@@ -263,7 +273,7 @@ def render_turn_probe(result: dict) -> list[str]:
         "",
         f"### 全部事件样本（{result['n_seeds']} 个种子；均值按全部事件样本，仅作画像）",
         "",
-        "| # | 配置 | 立直样本 | 立直均巡 | 和牌样本 | 和牌均巡 |",
+        "| # | 配置 | 立直样本 | 平均立直巡目 | 和牌样本 | 平均和牌巡目 |",
         "|---|---|---|---|---|---|",
     ]
     for c in result["per_cfg"]:
@@ -368,6 +378,11 @@ def main() -> int:
     yaku_stats = False
     #: 役种表按配置分组（2026-12-16 补）；隐含 `--yaku`。默认关，旧输出一字不变。
     yaku_by_group = False
+    #: 役种合并百分比表（2026-12-17 补）；隐含 `--yaku`。与 `--yaku` /
+    #: `--yaku-by-group` 互斥；默认关，旧输出不变。
+    yaku_merged_pct = False
+    #: 显式给了 `--yaku`（`--yaku-by-group` 隐含的不算），供互斥检查。
+    yaku_explicit = False
     behaviour = False
     #: 巡目探针（2026-12-17 补）；默认关，旧输出不变。
     turns_stats = False
@@ -404,16 +419,23 @@ def main() -> int:
         elif a == "--speed-range":
             speed_range_arg = args[i + 1]; i += 2
         elif a == "--yaku":
-            yaku_stats = True; i += 1
+            yaku_stats = True
+            yaku_explicit = True; i += 1
         elif a == "--yaku-by-group":
             yaku_stats = True
             yaku_by_group = True; i += 1
+        elif a == "--yaku-merged-pct":
+            yaku_stats = True
+            yaku_merged_pct = True; i += 1
         elif a == "--behaviour":
             behaviour = True; i += 1
         elif a == "--turns":
             turns_stats = True; i += 1
         else:
             specs.append(a); i += 1
+    if yaku_merged_pct and (yaku_explicit or yaku_by_group):
+        raise SystemExit(
+            "--yaku-merged-pct 与 --yaku / --yaku-by-group 互斥，只能选一个")
     if len(specs) != 4:
         raise SystemExit(f"要正好 4 个配置，给了 {len(specs)} 个")
     speed_ranges: list[tuple[float, float] | None] | None = None
@@ -785,7 +807,11 @@ def main() -> int:
     #: `hora` 里 riichienv 不写役种，`lineup_2v2.analyze` 用事件流重放现算。
     #: **不含宝牌**（宝牌是番不是役）。
     if yaku_stats:
-        if yaku_by_group:
+        if yaku_merged_pct:
+            print()
+            for line in merged_pct_lines(acc, n):
+                print(line)
+        elif yaku_by_group:
             labels = [label_of(kw) for _c, kw in cfgs]
             print()
             for line in group_lines(acc, labels):

@@ -63,6 +63,15 @@
 
 `merged_lines` 是纯函数；`quad_scan.py --yaku-merged` 与 `--yaku-by-group`
 互斥。`group_lines` 的旧输出不变。
+
+## `--yaku-merged-pct`（`quad.py` 的合并百分比表）
+
+`merged_pct_lines(acc, n)` 只出一张「门清 + 副露，不区分」的百分比宽表
+（列标题为配置编号 `0..N-1` + `合计`）：每役计数仍用 `merge_yaku` 的 total；
+单元格 = 该配置该役计数 ÷ 该配置 `wins` × 100%（3 位小数，`wins=0` 写 `—`，
+计数 0 写 `0.000%`）；`合计` 列按「所有配置次数合计 ÷ 所有配置 wins 合计」池化。
+不输出门清 / 副露拆分表，也不输出「食い下がり六役」拆分表；行按合计次数降序、
+同数按役名升序，只列合计次数 > 0 的役。`quad.py --yaku-merged-pct` 调用它。
 """
 
 from __future__ import annotations
@@ -190,4 +199,63 @@ def merged_lines(acc, n: int) -> list[str]:
             op = a["yaku"].get(f"{name}(副露)", 0)
             share.append(f"{op / (mo + op):.0%}" if mo + op else "-")
         lines.append(f"| {name} | 副露占比 | " + " | ".join(share) + " |")
+    return lines
+
+
+def _pct_cell(count: int, wins: int) -> str:
+    """百分比单元格：`count / wins × 100`，3 位小数；`wins=0` 写 `—`。"""
+    if not wins:
+        return "—"
+    return f"{count / wins * 100:.3f}%"
+
+
+def merged_pct_lines(acc, n: int) -> list[str]:
+    """整段 `--yaku-merged-pct` 的 markdown 行：役种合并百分比宽表。
+
+    `acc[i]` 要有 `yaku` 与 `wins`；`n` 是总半庄数（只用于说明每档座位场）。
+    每役计数 = `merge_yaku` 的 total（门清 + 副露合并，不区分）；单元格 =
+    该配置该役次数 ÷ 该配置 `wins` × 100%（3 位小数，`wins=0` 写 `—`，
+    计数 0 写 `0.000%`）；`合计` 列 = 所有配置该役次数合计 ÷ 所有配置
+    `wins` 合计 × 100%（池化，不是百分比平均）。行按所有配置合计次数降序、
+    同数按役名升序，只列合计次数 > 0 的役。
+
+    纯函数；不输出门清 / 副露拆分表，也不输出食い下がり拆分表。
+    """
+    n_cfg = len(acc)
+    ids = [str(i) for i in range(n_cfg)]
+    merged = [merge_yaku(a["yaku"]) for a in acc]
+    tot: Counter = Counter()
+    for m in merged:
+        for name, (total, _closed) in m.items():
+            tot[name] += total
+    total_wins = sum(a["wins"] for a in acc)
+    wins_text = "，".join(f"{idx}={a['wins']}" for idx, a in enumerate(acc))
+    lines = [
+        "## 役种达成次数百分比（门清 + 副露，不区分；"
+        "分母：各配置和了次数 wins）",
+        "",
+        f"每档 {n * 4 // n_cfg} 座位场（≈ {n // n_cfg} 场对局的份额）。",
+        "",
+        "| 役 | " + " | ".join(ids) + " | 合计 |",
+        "|---|" + "---|" * (n_cfg + 1),
+    ]
+    for name in sorted((x for x in tot if tot[x] > 0),
+                       key=lambda x: (-tot[x], x)):
+        cells = []
+        for idx, a in enumerate(acc):
+            count = merged[idx].get(name, (0, 0))[0]
+            cells.append(_pct_cell(count, a["wins"]))
+        cells.append(_pct_cell(tot[name], total_wins))
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    lines += [
+        "",
+        f"分母（各配置和了次数 wins）：{wins_text}，合计={total_wins}。",
+        "口径：单元格 = 该配置该役合并达成次数（门清 + 副露，不区分）"
+        "÷ 该配置 wins × 100%，保留 3 位小数；wins=0 的配置记 `—`，"
+        "计数 0 记 `0.000%`。",
+        "`合计` 列 = 所有配置该役次数合计 ÷ 所有配置 wins 合计 × 100%"
+        "（池化，不是百分比平均），保留 3 位小数；总 wins=0 时记 `—`。",
+        "各役可重复计（同一局可同时成立多役），百分比之和不要求 100%；"
+        "只列出现过的役，行按合计次数降序、同数按役名升序。",
+    ]
     return lines
