@@ -19,26 +19,32 @@
 
 这一项补的就是这个缺口。
 
-## 分数的定义
+## 分数的定义（2026-12-17：统一价值贪心）
 
-对打完之后的牌做一次「面子 + 搭子」的分解，取最优的拆法，按搭子种类给分：
+对打完之后的牌（`3*need+1` 张）用**统一价值的贪心**选牌组：面子（顺子 / 刻子）
+按 `Weights.menzu` 的有效分、搭子按 `原始分 × Weights.struct` 的有效分，从高到低
+贪心取不重叠的牌组，最多 **6 组**（`MAX_GROUPS`）；恰好 6 组时，第 6 个牌组按
+`struct_sixth_scale`（默认 0.6）计入。不再「面子数优先」：3457 可以按当前权重
+拆成 345+7（面子）或 34+57（两面+嵌张），选哪条路由重标后的价值决定（复合型
+加成）。`structure_terms()` 返回 `(shape, menzu)`：`shape` 是搭子**原始分**
+（第 6 组若是搭子也按 0.6 折），`menzu` 是**等效面子数**（第 6 组若是面子同样
+×0.6）；调用方再分别乘 `Weights.struct` / `Weights.menzu`。
 
-| 结构 | 分 | 说明 |
+搭子默认分值（模块常量只是默认；真正可扫的是 `PotentialConfig.struct_*`，
+`Weights.menzu / Weights.struct` 是面子的等价原始分）：
+
+| 结构 | 默认分 | 说明 |
 |---|---|---|
 | 两面（23、78…） | **2.0** | 进 8 张、必然是两面听牌 |
 | 嵌张（13、68…） | **0.5** | 进 4 张，听牌必是嵌张 |
 | 边张（12、89） | **0.3** | 进 4 张，但只剩一侧，且带幺九 |
 | 对子 | **0.8** | 雀头 / 双碰候补 |
 | 孤张 | **0** | 本来就没有结构可言 |
-| 面子 | **0** | 已经成型，向听和 `eff` 都算过了 |
+| 面子 | 见 `Weights.menzu` | 成形组按 `menzu / struct` 的等价原始分参与贪心排序 |
 
-**孤张给 0，边张只给 0.3**，是照着实测标定的：4 巡两向听、拆边张能做出断平
-的那种局面，人类打浮牌和拆边张的权重是相近的。也就是说
-
-    打掉浮牌（孤张 0 → 少了 0）≈ 拆掉边张（0.3 → 少了 0.3）
-
-两者在形态分上差 0.3，落在噪声里，不会一边倒。边张要是给成和两面一个量级，
-bot 就会宁可留着一手孤张也不肯碰边张，那是另一种偏。
+**罚分（默认全关）**：选出的前 6 组里没有任何对子 → 扣 `struct_no_pair_penalty`
+（原始分）；选出的总组数（面子+搭子+对子）< `need+1`（门清为 5）→ 整块结构分乘
+`(1 - struct_few_groups_penalty) ** ((need+1) - n)`（缺组递进打折）。
 
 ## 不进 `eff`，也不替代 `eff`
 
@@ -58,6 +64,10 @@ RYANMEN = 2.0    #: 两面搭子（23、78 → 进 1/4 或 6/9，八张）
 PAIR = 0.8       #: 对子（雀头 / 双碰候补）
 KANCHAN = 0.5    #: 嵌张（13、68 → 只进中间那张，四张）
 PENCHAN = 0.3    #: 边张（12、89 → 只进一侧，四张，而且带幺九）
+
+SIXTH_SCALE = 0.6          #: 第 6 个参与计分的牌组按这个倍率计入
+MAX_GROUPS = 6             #: 成型面子 + 参与计分的搭子/对子 的上限
+DEFAULT_MELD_EQUIV = 2.7 / 0.7122   #: 现行 Weights.menzu / Weights.struct
 
 _Z = 27          #: 字牌的起始 id
 
@@ -188,8 +198,131 @@ def excess_pairs(counts, need: int = 4, free: int = 2) -> int:
     return max(0, _structural_pairs(tuple(counts), need) - free)
 
 
+_KIND_ORDER = {"triplet": 0, "seq": 1, "ryanmen": 2, "pair": 3,
+               "kanchan": 4, "penchan": 5}
+_MELD_KINDS = ("seq", "triplet")
+
+
+def meld_equiv_for(struct_weight: float, menzu_weight: float) -> float:
+    """面子在「搭子原始分」单位下的等价价值（统一价值贪心比较用）。
+
+    面子实际得 `menzu_weight`、每个搭子原始分还会乘 `struct_weight`，所以
+    同一把尺子下 `等价 raw = menzu_weight / struct_weight`。
+    `struct_weight <= 0` 而 `menzu_weight > 0` 时面子是唯一有效项，返回 +inf
+    （面子优先）；两者都 <=0 时返回默认权重比（只影响不参与计分的 shape 字段）。
+    """
+    if struct_weight > 0:
+        return menzu_weight / struct_weight
+    if menzu_weight > 0:
+        return float("inf")
+    return DEFAULT_MELD_EQUIV
+
+
+def _greedy_groups(key: tuple[int, ...], *, ryanmen: float, pair: float,
+                   kanchan: float, penchan: float,
+                   meld_equiv: float) -> list[tuple]:
+    """统一价值贪心：每步取当前不重叠候选里有效价值最高的一组。
+
+    返回 `[(kind, 起始牌, 有效价值, 消耗的牌元组), ...]`，按选中顺序（价值不增）。
+    候选：顺子 / 刻子（价值 = `meld_equiv`）、两面、对子、嵌张、边张（价值 = 原始分）。
+    排序键 `(-价值, 起始牌, 种类序)`：同分时起始牌小者优先；同起始牌同分时
+    刻子先于顺子（否则 1112345 会先取 123 顺子，拆成 11 对子 + 45 两面，
+    丢掉一个面子）。3457 的两面候选 34 / 45 同分，取 34 后还能取 57 嵌张，
+    这就是复合型 34+57 的来源。只选有效价值 >0 的组——`meld_equiv=0`
+    （`Weights.menzu=0`）时面子没有价值，贪心会把它拆成搭子（统一价值的预期）；
+    最多 `MAX_GROUPS` 组；贪心不做回溯。
+    """
+    c = list(key)
+    selected: list[tuple] = []
+    while len(selected) < MAX_GROUPS:
+        best = None
+        best_key = None
+        for i in range(34):
+            n = c[i]
+            if n <= 0:
+                continue
+            cands = []
+            if n >= 3:
+                cands.append(("triplet", i, meld_equiv, (i, i, i)))
+            if n >= 2:
+                cands.append(("pair", i, pair, (i, i)))
+            if i < _Z:
+                r = i % 9
+                if r <= 7 and c[i + 1] > 0:
+                    if r in (0, 7):
+                        cands.append(("penchan", i, penchan, (i, i + 1)))
+                    else:
+                        cands.append(("ryanmen", i, ryanmen, (i, i + 1)))
+                if r <= 6 and c[i + 2] > 0:
+                    cands.append(("kanchan", i, kanchan, (i, i + 2)))
+                if r <= 6 and c[i + 1] > 0 and c[i + 2] > 0:
+                    cands.append(("seq", i, meld_equiv, (i, i + 1, i + 2)))
+            for cand in cands:
+                kind, start, value, _tiles = cand
+                if value <= 0:
+                    continue
+                sk = (-value, start, _KIND_ORDER[kind])
+                if best_key is None or sk < best_key:
+                    best_key = sk
+                    best = cand
+        if best is None:
+            break
+        _kind, _start, _value, tiles = best
+        for t in tiles:
+            c[t] -= 1
+        selected.append(best)
+    return selected
+
+
+def structure_terms(counts, need: int = 4, chiitoi_pair: float = 0.0,
+                    excess_pair_penalty: float = 0.0, *,
+                    ryanmen: float = RYANMEN, pair: float = PAIR,
+                    kanchan: float = KANCHAN, penchan: float = PENCHAN,
+                    sixth_scale: float = SIXTH_SCALE,
+                    meld_equiv: float = DEFAULT_MELD_EQUIV,
+                    no_pair_penalty: float = 0.0,
+                    few_groups_penalty: float = 0.0) -> tuple[float, float]:
+    """统一价值贪心下的 `(shape, menzu)`。
+
+    `shape`：搭子原始分（已含第 6 组 0.6 折；`chiitoi_pair` 加分、`excess_pair_penalty`
+    扣分仍按旧口径叠加）——之后乘 `Weights.struct`。
+    `menzu`：等效面子数（第 6 组若为面子按 `sixth_scale` 折；缺组递进系数也乘它）
+    ——之后乘 `Weights.menzu`。
+    `no_pair_penalty`：选中的前 6 组没有对子时从 `shape` 原始分扣这么多。
+    `few_groups_penalty`：总组数 n（面子+搭子+对子）< `need+1` 时，两项都乘
+    `(1 - p) ** ((need+1) - n)`；0 = 关。
+    """
+    if sum(counts) != 3 * need + 1:
+        return 0.0, 0.0
+    selected = _greedy_groups(tuple(counts), ryanmen=ryanmen, pair=pair,
+                              kanchan=kanchan, penchan=penchan,
+                              meld_equiv=meld_equiv)
+    n = len(selected)
+    melds = float(sum(1 for kind, _s, _v, _t in selected
+                      if kind in _MELD_KINDS))
+    raw = sum(v for kind, _s, v, _t in selected if kind not in _MELD_KINDS)
+    has_pair = any(kind == "pair" for kind, _s, _v, _t in selected)
+    if n >= MAX_GROUPS:
+        sixth_kind, _s, sixth_value, _t = selected[MAX_GROUPS - 1]
+        if sixth_kind in _MELD_KINDS:
+            melds -= (1.0 - sixth_scale)
+        else:
+            raw -= (1.0 - sixth_scale) * sixth_value
+    if chiitoi_pair and need == 4:
+        raw += chiitoi_pair * _pair_count(counts)
+    if excess_pair_penalty:
+        raw -= excess_pair_penalty * excess_pairs(counts)
+    if no_pair_penalty and not has_pair:
+        raw -= no_pair_penalty
+    if few_groups_penalty:
+        mult = (1.0 - few_groups_penalty) ** max(0, (need + 1) - n)
+    else:
+        mult = 1.0
+    return raw * mult, melds * mult
+
+
 def structure_score(counts, need: int = 4, chiitoi_pair: float = 0.0,
-                    excess_pair_penalty: float = 0.0) -> float:
+                    excess_pair_penalty: float = 0.0, **kwargs) -> float:
     """这一手牌（`3*need+1` 张）的形态分。越大越好。
 
     `chiitoi_pair`：**每个对子的七对子加分**，只对 `need == 4`（门清）生效。
@@ -223,12 +356,13 @@ def structure_score(counts, need: int = 4, chiitoi_pair: float = 0.0,
     （面子手最优拆法剩下的 pair 组；顺子+搭子拆掉的不算），再取超过 2 的部分。**只在一般型路线分 > 七对子分项
     时由调用方传入非零值**（2026-12-16 用户口径），本函数不碰 `yaku_parts`；
     默认 0 = 不改旧口径。扣后允许为负，不再夹下限。
+
+    **2026-12-17 起**本函数只是 `structure_terms(...)[0]`：走统一价值贪心（最多
+    6 组、第 6 名 ×0.6；新参数全部以关键字参数传给 `structure_terms`）。默认
+    `meld_equiv = 2.7 / 0.7122`（现行 `Weights.menzu / Weights.struct`）；`feat` /
+    `rule` 会按当时 `rule.current()` 的真实权重比值传入，并用
+    `structure_terms(...)` 同时取 `(shape, menzu)`。
     """
-    if sum(counts) != 3 * need + 1:
-        return 0.0
-    _melds, base, _groups = _cached(tuple(counts), need)
-    if chiitoi_pair and need == 4:
-        base += chiitoi_pair * _pair_count(counts)
-    if excess_pair_penalty:
-        base -= excess_pair_penalty * excess_pairs(counts)
-    return base
+    return structure_terms(
+        counts, need, chiitoi_pair=chiitoi_pair,
+        excess_pair_penalty=excess_pair_penalty, **kwargs)[0]

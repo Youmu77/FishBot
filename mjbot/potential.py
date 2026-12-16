@@ -166,6 +166,21 @@ class PotentialConfig:
     #: 每个对子扣 `excess_pair_penalty`。0.0 = 关（默认，行为逐位不变）；
     #: 扫参写 `--set potential.excess_pair_penalty=...`。
     excess_pair_penalty: float = 0.0
+    #: ── 形态分（struct）的统一价值贪心参数（2026-12-17 用户口径）──
+    #: 四类搭子的原始分值（之后仍乘 `Weights.struct`）；同时进入贪心排序：
+    #: 面子按 `Weights.menzu` 的等价原始分（`menzu / struct`）与它们比较。
+    #: 默认值沿用旧模块常量 RYANMEN / PAIR / KANCHAN / PENCHAN。
+    struct_ryanmen: float = 2.0
+    struct_pair: float = 0.8
+    struct_kanchan: float = 0.5
+    struct_penchan: float = 0.3
+    #: 第 6 个参与计分的牌组按这个倍率计入（最多 6 组；不足 6 组不折）。
+    struct_sixth_scale: float = 0.6
+    #: 选出的前 6 组里**没有任何对子**时，从 `shape` 原始分扣这么多；0 = 关。
+    struct_no_pair_penalty: float = 0.0
+    #: 选出的总组数 n（面子+搭子+对子）< `need+1`（门清=5）时，整块结构分
+    #: （struct + menzu）乘 `(1 - p) ** ((need+1) - n)`；0 = 关（初值，待扫参）。
+    struct_few_groups_penalty: float = 0.0
     #: 七对子的**进度表**：索引 = 对子数（0~6），值 = 进度（6 对 = 1.0，即听牌）。
     #:
     #: **用户 2026-12-12 定的比例：3 / 4 / 5 / 6 对 ≈ 1 : 5 : 35 : 350。**

@@ -55,7 +55,7 @@ from .rule import (DiscardOption, choose_from_options,
                    current as _rule_current, dora_set,
                    effective_tiles, kind_n, next_tile, tile_kind)
 from .shape import shanten, standard_shanten, winning_tiles
-from .struct import _cached, structure_score
+from .struct import meld_equiv_for, structure_terms
 from .tiles import counts_of, dora_from, is_red, name_of
 
 #: 字牌起点。27..30 是东南西北，31..33 是白发中。
@@ -454,14 +454,21 @@ def _discard_options(state, counts: list[int], seen: list[int],
         #: `chiitoi_shape` 是七对子那条路线在形态层的价格（默认 0 = 只有面子手）。
         #: 它和 `PotentialConfig.chiitoi` 必须联合标定，见 `struct.structure_score`。
         _pot = _potential_current()
-        shp = structure_score(counts, need,
-                              chiitoi_pair=_pot.chiitoi_shape)
-        #: **`menzu` 在这一行才拿到对的口径（2026-12-12，0.9.203 第 16 条）。**
-        #: 原来它写在 `counts[tile] += 1` **之后**的 `common` 里——那时 `counts`
-        #: 已经回到 14 张，同一决策点所有候选的拆法相同，`menzu` 恒等，`argmax`
-        #: 永远不变。`fit_discard.py:123` 用的是打完之后的 13 张，两处口径不一致，
-        #: 所以 0.9.189 估出的 1.8285 从未生效。这里跟拟合口径对齐。
-        _menzu = _cached(tuple(counts), need)[0]
+        _struct_kw = dict(
+            ryanmen=_pot.struct_ryanmen, pair=_pot.struct_pair,
+            kanchan=_pot.struct_kanchan, penchan=_pot.struct_penchan,
+            sixth_scale=_pot.struct_sixth_scale,
+            meld_equiv=meld_equiv_for(_w.struct, _w.menzu),
+            no_pair_penalty=_pot.struct_no_pair_penalty,
+            few_groups_penalty=_pot.struct_few_groups_penalty,
+        )
+        #: **`shape` / `menzu` 都在 `counts[tile] += 1` 之前算**（打完的 13 张，
+        #: 2026-12-12，0.9.203 第 16 条）；2026-12-17 起两者来自同一套统一价值
+        #: 贪心 `structure_terms`：面子按 `Weights.menzu / Weights.struct` 的等价
+        #: 原始分与搭子一起排序，最多 6 组、第 6 名 ×0.6。`_w` 是本决策点当时的
+        #: `rule.current()`（`feat` / `rule` 两条路用同一份权重）。
+        shp, _menzu = structure_terms(
+            counts, need, chiitoi_pair=_pot.chiitoi_shape, **_struct_kw)
         # 断幺 / 役牌 / 混一色三项都要，役牌还得分场风自风，所以得把风位和
         # 副露组数一起传进去——只给平铺的牌列表分不出「还剩几个面子要做」。
         #:
@@ -489,9 +496,9 @@ def _discard_options(state, counts: list[int], seen: list[int],
         #: 吃面子手最优拆法剩下的 pair 组：顺子+搭子、成型一杯口都不算对子）。
         #: 相等或七对子更高不罚；系数默认 0 = 逐位不变。
         if _pot.excess_pair_penalty and standard_beats_chiitoi(_yp):
-            shp = structure_score(
+            shp, _menzu = structure_terms(
                 counts, need, chiitoi_pair=_pot.chiitoi_shape,
-                excess_pair_penalty=_pot.excess_pair_penalty)
+                excess_pair_penalty=_pot.excess_pair_penalty, **_struct_kw)
         _pscale = _pot.scale
         yak = _total if _pscale == 1.0 else _total * _pscale
         yak_split = tuple(_yp[k] for k in YAKU_KEYS)

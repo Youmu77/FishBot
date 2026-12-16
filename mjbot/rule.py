@@ -30,7 +30,7 @@ from .potential import (current as potential_current,
                         dora_types, standard_beats_chiitoi,
                         yaku_parts, yaku_value)
 from .shape import shanten, shanten_split, standard_shanten, winning_tiles
-from .struct import _cached, structure_score
+from .struct import meld_equiv_for, structure_terms
 from .tiles import Z_START, counts_of, dora_from
 
 
@@ -767,11 +767,12 @@ class DiscardOption:
     #: 补 `eff` 和 `kind` 都够不着的那一维：两面搭子和边张搭子的进张数可能
     #: 完全一样，听牌形状却差很远。
     shape: float = 0.0
-    #: 打完之后那 13 张的**成型面子数**（`struct._dfs` 拆出来的面子数，0~4）。
+    #: 打完之后那 13 张的**等效成型面子数**（统一价值贪心选中的面子数；
+    #: 第 6 组是面子时 ×0.6、缺组递进时整体缩放，所以可以是小数，通常 0~4）。
     #:
     #: `shape` 的正交补充：「面子 0 分」在向听固定时不成立（人的条件 logit 里，
     #: 控制 shape 后成型面子仍有独立正效应，见 `Weights.menzu`）。0 = 没填。
-    menzu: int = 0
+    menzu: float = 0.0
     #: 打完之后这手牌的**役种潜力分**（`potential.yaku_value`），越高越好。
     #:
     #: 目前只算断幺九：打完这张之后手里还有没有幺九字牌。1 番 ≈ 1.5 分，
@@ -1125,6 +1126,14 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
     #: 比 1 向听的 8 枚多）。所以 `pool_k > 0` 时一律关早停。
     pure = weights.is_pure_eff() and not pool_k
     _pot = potential_current()
+    _struct_kw = dict(
+        ryanmen=_pot.struct_ryanmen, pair=_pot.struct_pair,
+        kanchan=_pot.struct_kanchan, penchan=_pot.struct_penchan,
+        sixth_scale=_pot.struct_sixth_scale,
+        meld_equiv=meld_equiv_for(weights.struct, weights.menzu),
+        no_pair_penalty=_pot.struct_no_pair_penalty,
+        few_groups_penalty=_pot.struct_few_groups_penalty,
+    )
     best_key = None
     best_tile = None
     best_eff = None
@@ -1150,13 +1159,15 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
                               cutoff=best_eff if pure else None,
                               chiitoi_damp=True)
         # 形态和役种必须在 `counts` 还是 13 张的时候算——`+= 1` 之后就变回
-        # 14 张，`structure_score` 张数对不上会直接返回 0，白算。
-        shp = (structure_score(counts, need,
-                               chiitoi_pair=_pot.chiitoi_shape)
-               if weights.struct else 0.0)
-        #: 成型面子数：**打完之后的 13 张**口径，和 `feat` 路、`fit_discard` 一致
-        #: （2026-12-12，0.9.203 第 16 条——这条路原来根本不填 `menzu`，恒 0）。
-        menzu_a = _cached(tuple(counts), need)[0] if weights.menzu else 0
+        # 14 张，`structure_terms` 张数对不上会直接返回 `(0, 0)`，白算。
+        # 2026-12-17：`shape` 与 `menzu` 来自同一套统一价值贪心（和 `feat`
+        # 主路径同一个 `structure_terms`、同一份 `_struct_kw`；`menzu` 可以是
+        # 小数：第 6 组是面子或叠加缺组递进系数时）。
+        if weights.struct or weights.menzu:
+            shp, menzu_a = structure_terms(
+                counts, need, chiitoi_pair=_pot.chiitoi_shape, **_struct_kw)
+        else:
+            shp, menzu_a = 0.0, 0.0
         # 役种潜力要**牌 id**（27~30）的风位，不是 0~3——`yaku_value` 里是拿
         # `t in range(27, 34)` 去比的。`n_melds` 也从副露张数推：每组 3 或 4 张。
         #: **`dora` 与 `yaku_dora` 是两个语义，别合并。**
@@ -1192,9 +1203,9 @@ def pick_discard(counts: list[int], drawn: int | None, seen: list[int],
                 turn=turn, chanta_dora=chanta_dora,
                 hand_red_kinds=_red_after)
             if standard_beats_chiitoi(_yp):
-                shp = structure_score(
+                shp, menzu_a = structure_terms(
                     counts, need, chiitoi_pair=_pot.chiitoi_shape,
-                    excess_pair_penalty=_pot.excess_pair_penalty)
+                    excess_pair_penalty=_pot.excess_pair_penalty, **_struct_kw)
         counts[tile] += 1
 
         # 打分走 `score_option`，和特征层那条路是同一份逻辑——两处各写一遍，
