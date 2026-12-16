@@ -126,7 +126,7 @@ def main() -> int:
                             for label, _a, _b in cases}
     print(f"{len(cases)} 组 × {n} 场 = {len(jobs)} 场，12 进程\n")
     done = 0
-    with cf.ProcessPoolExecutor(max_workers=16) as ex:
+    with cf.ProcessPoolExecutor(max_workers=12) as ex:
         for label, ri, ky, w, d, m, scores, ranks, bad in ex.map(work, jobs):
             a = acc[label]
             a["ri"] += ri

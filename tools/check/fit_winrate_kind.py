@@ -259,7 +259,7 @@ def main() -> int:
     print(f"四视角（{VIEWS} 家全算），只听牌时刻……")
 
     rows: list[tuple] = []
-    with ProcessPoolExecutor(max_workers=16) as ex:
+    with ProcessPoolExecutor(max_workers=12) as ex:
         for part in ex.map(scan_file, files, chunksize=16):
             rows.extend(part)
 

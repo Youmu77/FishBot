@@ -63,7 +63,7 @@ def main() -> int:
     if n and n < len(files):
         step = len(files) / n
         files = [files[int(i * step)] for i in range(n)]
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     print(f"{len(files)} 份，{workers} 个进程……", flush=True)
     total = tsumo = 0
     bad: list[str] = []

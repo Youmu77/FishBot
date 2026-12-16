@@ -212,7 +212,7 @@ def main() -> int:
         kdraw = tuple(float(x) for x in raw.split(",") if x)
 
     seeds = seed_list(n)
-    workers = min(16, n, os.cpu_count() or 1)
+    workers = min(12, n, os.cpu_count() or 1)
     print(f"{n} 场，{workers} 进程"
           + (f"，数牌基准 {base}" if base else "")
           + (f"，加杠数牌 {kdraw}" if kdraw else "")

@@ -60,6 +60,13 @@
 `--yaku` 时 `work` 额外调 `lineup_2v2.analyze` 现算四席役种（`split_open`），跑完
 按配置打「役种达成次数」与食い下がり六役表（口径同 `quad_scan`）。
 
+**`--yaku-by-group`（2026-12-16 补）**：隐含 `--yaku`（要统计才有役种数）。役种表改成
+**按配置分组**——每个配置单独一节（`### [编号] 配置标签`），节内先一行「和了 N 次」
+作分母，表头固定 `| 役种 | 总数 |`；行按总数降序、同数按役名升序，役名去掉
+`(门清)` / `(副露)` 后缀合并；「总数」写成 `总达成次数（其中门清次数）`（全角括号、
+无空格，门清 0 也写 `N（0）`，例 `399（260）`）。此模式**不打印**旧的 `split_open`
+分列役种表与「食い下がり六役」拆表（信息已并入每组表）；不开时输出与以前逐字一致。
+
 **`--behaviour`（2026-12-15 补）**：副露 / 对局行为画像。全桌四格合并的「每局副露
 ≥1/≥2/≥3」（= 主表 `满1/满2/满3`；只数 pon/chi/daiminkan，不含暗杠/加杠）、每局鸣牌 /
 立直、和了 / 放铳局占比；并按种子级配对给这些指标的 a / b 主效应、交互项与两两差。
@@ -98,6 +105,7 @@ from dataclasses import replace   # noqa: E402
 import knobs                      # noqa: E402  （tools/game，上面已在 path 里）
 from duel import CONFIGS, _cfg, _reward, _TIER_LAYERS, _YAKU_TIERS    # noqa: E402
 from stats import mean_se, t_pair, t_stat   # noqa: E402  （同目录 stats.py）
+from yaku_report import group_lines, label_of  # noqa: E402  （同目录 yaku_report.py）
 
 SIDE = ("rank", "score", "wins", "deals", "riichis", "melds", "kans")
 
@@ -205,6 +213,8 @@ def main() -> int:
     interaction = False
     speed_range_arg = ""
     yaku_stats = False
+    #: 役种表按配置分组（2026-12-16 补）；隐含 `--yaku`。默认关，旧输出一字不变。
+    yaku_by_group = False
     behaviour = False
     specs: list[str] = []
     i = 0
@@ -240,6 +250,9 @@ def main() -> int:
             speed_range_arg = args[i + 1]; i += 2
         elif a == "--yaku":
             yaku_stats = True; i += 1
+        elif a == "--yaku-by-group":
+            yaku_stats = True
+            yaku_by_group = True; i += 1
         elif a == "--behaviour":
             behaviour = True; i += 1
         else:
@@ -371,9 +384,10 @@ def main() -> int:
                 print(f"  [{k}] speed_weight 实抽 n={len(xs)} 均值 {statistics.mean(xs):.4f} "
                       f"SD {statistics.stdev(xs):.4f} 范围 {min(xs):.3f}~{max(xs):.3f}")
 
-    #: `MJ_WORKERS` 可覆盖——16 个 worker 在 265K 上会顶到 104 °C 触发过热降频，
-    #: 长跑（>30 分钟）建议设 12。不设时行为不变。
-    workers = int(os.environ.get("MJ_WORKERS") or min(16, os.cpu_count() or 1))
+    #: `MJ_WORKERS` 可覆盖——默认 12 个 worker（2026-12-16 用户定）；只有用户在测试需求里
+    #: 明确写「可以开 16 workers」时才用 16（不要用 20）。16 个 worker 在 265K 上会顶到
+    #: 104 °C 触发过热降频，长跑（>30 分钟）建议设 12。不设时行为不变。
+    workers = int(os.environ.get("MJ_WORKERS") or min(12, os.cpu_count() or 1))
     rows = []
     #: **每个完成的种子落一行日志**（2026-12-09 18:02 补）。上一次 2000 半庄跑到一半
     #: 卡死，因为 `ex.map` 只在结束时给汇总、中途什么都不留，kill 完就查不出卡在哪个
@@ -601,35 +615,41 @@ def main() -> int:
     #: `hora` 里 riichienv 不写役种，`lineup_2v2.analyze` 用事件流重放现算。
     #: **不含宝牌**（宝牌是番不是役）。
     if yaku_stats:
-        tot = Counter()
-        for a in acc:
-            tot.update(a["yaku"])
-        print("\n## 役种达成次数（`split_open`，门清 / 副露分开）")
-        print(f"\n每配置 {len(acc[0]['rank'])} 座位场；分母见「和了」一行。")
-        print("\n| 役 | 0 | 1 | 2 | 3 | 合计 |")
-        print("|---|---|---|---|---|---|")
-        print("| **和了** | " + " | ".join(str(a["wins"]) for a in acc)
-              + f" | {sum(a['wins'] for a in acc)} |")
-        for k in sorted(tot, key=lambda x: (-tot[x], x)):
-            print(f"| {k} | " + " | ".join(str(a["yaku"].get(k, 0)) for a in acc)
-                  + f" | {tot[k]} |")
-
-        SASHI = ("混一色", "清一色", "一气通贯", "三色同顺",
-                 "混全带幺九", "纯全带幺九")
-        print("\n### 食い下がり六役：门清 / 副露拆分")
-        print("\n| 役 | 达成 | 0 | 1 | 2 | 3 |")
-        print("|---|---|---|---|---|---|")
-        for name in SASHI:
-            for tag in ("门清", "副露"):
-                key = f"{name}({tag})"
-                print(f"| {name} | {tag} | "
-                      + " | ".join(str(a["yaku"].get(key, 0)) for a in acc) + " |")
-            share = []
+        if yaku_by_group:
+            labels = [label_of(kw) for _c, kw in cfgs]
+            print()
+            for line in group_lines(acc, labels):
+                print(line)
+        else:
+            tot = Counter()
             for a in acc:
-                mo = a["yaku"].get(f"{name}(门清)", 0)
-                op = a["yaku"].get(f"{name}(副露)", 0)
-                share.append(f"{op / (mo + op):.0%}" if mo + op else "-")
-            print(f"| {name} | 副露占比 | " + " | ".join(share) + " |")
+                tot.update(a["yaku"])
+            print("\n## 役种达成次数（`split_open`，门清 / 副露分开）")
+            print(f"\n每配置 {len(acc[0]['rank'])} 座位场；分母见「和了」一行。")
+            print("\n| 役 | 0 | 1 | 2 | 3 | 合计 |")
+            print("|---|---|---|---|---|---|")
+            print("| **和了** | " + " | ".join(str(a["wins"]) for a in acc)
+                  + f" | {sum(a['wins'] for a in acc)} |")
+            for k in sorted(tot, key=lambda x: (-tot[x], x)):
+                print(f"| {k} | " + " | ".join(str(a["yaku"].get(k, 0)) for a in acc)
+                      + f" | {tot[k]} |")
+
+            SASHI = ("混一色", "清一色", "一气通贯", "三色同顺",
+                     "混全带幺九", "纯全带幺九")
+            print("\n### 食い下がり六役：门清 / 副露拆分")
+            print("\n| 役 | 达成 | 0 | 1 | 2 | 3 |")
+            print("|---|---|---|---|---|---|")
+            for name in SASHI:
+                for tag in ("门清", "副露"):
+                    key = f"{name}({tag})"
+                    print(f"| {name} | {tag} | "
+                          + " | ".join(str(a["yaku"].get(key, 0)) for a in acc) + " |")
+                share = []
+                for a in acc:
+                    mo = a["yaku"].get(f"{name}(门清)", 0)
+                    op = a["yaku"].get(f"{name}(副露)", 0)
+                    share.append(f"{op / (mo + op):.0%}" if mo + op else "-")
+                print(f"| {name} | 副露占比 | " + " | ".join(share) + " |")
 
     errs_all = [e for r in rows for e in (r.get("errs") or [])]
     illegal = sum(r.get("illegal", 0) for r in rows)

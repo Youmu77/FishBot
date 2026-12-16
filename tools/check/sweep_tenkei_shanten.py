@@ -98,7 +98,7 @@ def work(seed: int) -> dict:
 def main() -> int:
     n_games = int(sys.argv[1]) if len(sys.argv) > 1 else 48
     seeds = [6000 + i for i in range(n_games)]
-    workers = min(16, n_games, os.cpu_count() or 1)
+    workers = min(12, n_games, os.cpu_count() or 1)
     print(f"每组 {n_games} 场，门槛 {THRESHOLD}，{workers} 进程")
     print(f"人类首鸣向听：1 向听 24.8% / 2 向听 41.6% / 3 向听 26.6% / 4+ 6.7%\n")
 

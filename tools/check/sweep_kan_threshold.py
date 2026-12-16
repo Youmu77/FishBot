@@ -96,7 +96,7 @@ def _rate(tot: Counter, kind: str) -> tuple[int, int, float]:
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 60
     seeds = seed_list(n)
-    workers = min(16, n, os.cpu_count() or 1)
+    workers = min(12, n, os.cpu_count() or 1)
     print(f"每组 {n} 场，{workers} 进程，seed {seeds[0]}~{seeds[-1]}\n")
 
     #: 第一轮：暗杠门槛钉在 0（＝现役），只扫加杠。加杠 2/3 向听现在是 0%，

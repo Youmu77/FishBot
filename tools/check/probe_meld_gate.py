@@ -81,8 +81,8 @@ def _accept(t, kind, win_tile, after_counts, banned, consumed):
                     t, after_counts, melds_new, x)))
             if r is not None:
                 d, after, eff = r
-                v, has = act._meld_value(t, kind, win_tile, after_counts,
-                                         d, after, eff, consumed)
+                v, has, _prog = act._meld_value(
+                    t, kind, win_tile, after_counts, d, after, eff, consumed)
                 cost = meldmod.route_cost(len(t.state.melds[me]), t.state.turn,
                                           t.cfg, dora=t.n_dora,
                                           shanten=t.before, has_yaku=has)
@@ -123,7 +123,7 @@ def main() -> int:
     import concurrent.futures as cf
     import os
     seeds = [6000 + i for i in range(n)]
-    workers = min(16, n, os.cpu_count() or 1)
+    workers = min(12, n, os.cpu_count() or 1)
     print(f"{n} 场，门槛 {THRESHOLD}，只统计门清（第一次鸣牌）的候选\n")
 
     prep, choice, take, rej = Counter(), Counter(), Counter(), Counter()

@@ -331,7 +331,8 @@ def main() -> int:
     name_x, name_y = sys.argv[2], sys.argv[3]
     x, y = _cfg(name_x), _cfg(name_y)
 
-    workers = min(16, os.cpu_count() or 1)
+    #: 默认 12 个 worker（2026-12-16 用户定）；`MJ_WORKERS` 可覆盖。
+    workers = int(os.environ.get("MJ_WORKERS") or min(12, os.cpu_count() or 1))
     #: **`n` 是半庄数，每个种子跑两场**（恒为对家、两侧对调），所以种子数 = n // 2。
     if n % 2:
         raise SystemExit(f"半庄数要能被 2 整除（每种子两场），给的是 {n}")

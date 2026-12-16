@@ -54,6 +54,23 @@ _ENABLE_RON = os.environ.get("MJ_NO_RON") != "1"
 _MELD_REPLY = ("pon", "chi", "daiminkan")
 
 
+# ── 混全带 / 纯全带的两个入参（口径同 `feat.discard_options` 的 2026-12-16 修） ──
+def _chanta_dora_of(state):
+    """开局第一张表宝的牌种（`yaku_parts` 的 `chanta_dora`）。"""
+    return dora_from(state.dora_markers[0]) if state.dora_markers else None
+
+
+def _hand_red_kinds_in(state, hand_counts):
+    """这份手牌区（34 格 counts）里仍含赤五的种类集合。
+
+    口径同 `feat.discard_options` 的 `_red_after`：`state.hand_red_kinds` 只记
+    手牌区哪些种类含赤；某份假设手牌区里这个种类一张不剩（打掉唯一那张、或
+    整组被鸣走）时，它就不在这份区域里了。
+    """
+    reds = getattr(state, "hand_red_kinds", None) or ()
+    return {t for t in reds if hand_counts[t] > 0}
+
+
 # ------------------------------------------------------------------ 动作入口：一批事件进来，看最后一个决定做什么
 def decide(state, events) -> dict:
     last = events[-1]
@@ -872,14 +889,21 @@ def _kan_try(state, kind: str, tile: int,
     #: 一起修了。
     sw = state.seat_wind(me)
     rw = state.round_wind()
+    #: 混全带 / 纯全带的两个入参：开局第一张表宝、这份手牌区仍含赤的种类。
+    #: `before13` 是「不杠、打掉一张后的 13 张」；`after` 是杠后的手牌区。
+    _cd = _chanta_dora_of(state)
     v_before = yaku_value(before13, flat_before, len(melds), sw, rw,
                           melds=melds,
                           dora=dora_types(state.dora_markers),
-                          turn=state.turn)
+                          turn=state.turn,
+                          chanta_dora=_cd,
+                          hand_red_kinds=_hand_red_kinds_in(state, before13))
     v_after = yaku_value(after, flat_after, len(melds_after), sw, rw,
                          melds=melds_after,
                          dora=dora_types(state.dora_markers),
-                         turn=state.turn)
+                         turn=state.turn,
+                         chanta_dora=_cd,
+                         hand_red_kinds=_hand_red_kinds_in(state, after))
 
     cfg = meld.current()
     #: **速度这一维和吃碰彻底分开了（2026-12-09）。**
@@ -1713,32 +1737,57 @@ class _MeldTry:
     target: int = -1
 
 
-def _safe_after_count(state, me: int, counts_after) -> int:
-    """鸣完之后手上还有几张「打出去不会放铳」的牌。
+def _haitei_to_riichi(state, discarder: int) -> bool:
+    """错海底的启动条件：若不副露、按当前摸牌顺序，海底牌将由立直家摸。
 
-    只看**正在威胁我的人**（立直中的家）。没有威胁时返回 0——攻的时候这个数
-    没有意义，而它的消费者 `late_tenpai_bonus` 本来就是守的加分。
-
-    安全 = 对**每一个**威胁者都安全：他的现物（他打过的）、他立直之后别人打出
-    的後物，或者字牌。字牌不保证安全（他有对子就危险），这里当安全处理——
-    这是近似，`n_safe_after` 目前只喂 `late_tenpai_safe_min` 一个门槛。
+    当前这一手由 `discarder` 打出；没人鸣的话下一摸是 `discarder + 1`，其后
+    每摸一次沿座位前进一家。牌山还剩 `left = wall_left(state)` 张可摸
+    （`70 − n_tsumo`，与 `feat.wall_left` 同口径），海底是最后一张 → 它的
+    摸牌者是 `(discarder + left) % 4`。`discarder < 0`（没有打牌者，例如
+    自摸杠）或牌山已空 → False。
     """
-    threats = [s for s in range(4) if s != me and state.riichi[s]]
-    if not threats:
-        return 0
-    n = 0
-    for t, c in enumerate(counts_after):
-        if not c:
+    if discarder < 0:
+        return False
+    left = wall_left(state)
+    if left <= 0:
+        return False
+    return bool(state.riichi[(discarder + left) % 4])
+
+
+def _safe_after_count(opps, counts_after, cfg=None,
+                      discard: int | None = None) -> float:
+    """鸣完并打出 `discard` 之后，手里还剩多少「安全容量」（0 ~ 手牌张数）。
+
+    2026-12-16 用户口径（替代旧版「只对已立直家、字牌一律算安全」的整数张数）：
+
+    - **对全场三家**：每张牌对每家查 `OppView.danger(tile)`——数字牌按
+      牌种 × 筋状态 × 巡目（z 曲线）；字牌按 m = 已见 + 自己手牌、
+      n = 自己手牌 查 `danger.honor_danger`（m=4 暂记 0，见待办 10）。
+    - **胜率模型加权**：每家乘 `meld._threat_weights(opps, cfg)`——
+      立直 `riichi_threat`（0.85），其余按 `threat_p[副露数][该家已打牌数]`
+      的听牌概率 × 副露宝牌加成，门清家被激进方压制。没立直的门清家不当作
+      已听牌（`danger()` 是「假设已听牌」的表）。
+    - 牌级风险 = 至少一家听牌并放铳的并集 `1 − Π_o(1 − w_o × min(1, d_o))`；
+      该牌容量 = 无风险概率 `rest`。`n_safe_after = Σ 张数 × rest`。
+    """
+    if cfg is None:
+        cfg = meld.current()
+    counts = list(counts_after)
+    if discard is not None:
+        counts[discard] -= 1
+    pairs = [(w, o) for w, o in meld._threat_weights(opps, cfg) if w > 0.0]
+    if not pairs:
+        return 0.0
+    total = 0.0
+    for tile, n in enumerate(counts):
+        if n <= 0:
             continue
-        ok = True
-        for s in threats:
-            if (t < Z_START and t not in state.all_discards[s]
-                    and t not in state.after_riichi[s]):
-                ok = False
-                break
-        if ok:
-            n += c
-    return n
+        rest = 1.0
+        for w, o in pairs:
+            d = min(1.0, max(0.0, o.danger(tile)))
+            rest *= 1.0 - w * d
+        total += n * rest
+    return total
 
 
 def _meld_han_after(t: "_MeldTry", kind: str, win_tile: int, after_counts,
@@ -1784,6 +1833,19 @@ def _meld_han_after(t: "_MeldTry", kind: str, win_tile: int, after_counts,
     return best + n_dora
 
 
+def _dora_types_of(state):
+    """`state.dora_markers` 的宝牌种类集合；替身 state 没有该属性时返回 None。
+
+    2026-12-16 v1.0.7：`_meld_lost_han` / `_meld_open_han` 要把 dora 透传给
+    `potential.lost_han_if_opened` / `open_han_if_opened`（线外宝牌惩罚）。
+    真实 `State` 一定有 `dora_markers`（空 tuple 也走 `dora_types`，赤五恒为
+    宝牌）；只有测试里的 SimpleNamespace 替身没有它，这时返回 None = 不传 dora
+    （旧行为）。
+    """
+    markers = getattr(state, "dora_markers", None)
+    return dora_types(markers) if markers is not None else None
+
+
 def _meld_lost_han(t: "_MeldTry") -> float:
     """这一鸣会丢几番。**接线层**：门清判断 + 开关 + 风位，算法在 `potential`。
 
@@ -1792,6 +1854,8 @@ def _meld_lost_han(t: "_MeldTry") -> float:
 
     只在门清（`t.menzen`）时非零：已经副露的手牌，平和 / 一杯口早没了，再鸣一次
     也不会再降番。`MeldConfig.lost_han_shape=False` 时回到旧行为（只算立直 1 番）。
+    2026-12-16 v1.0.7：补传 `dora=dora_types(state.dora_markers)`，丢番估算也吃
+    线外宝牌惩罚（`_yaku_progress` 的 dora 透传）。
     """
     if not t.menzen:
         return 0.0
@@ -1800,7 +1864,8 @@ def _meld_lost_han(t: "_MeldTry") -> float:
     return potential.lost_han_if_opened(
         t.counts,
         seat_wind=t.state.seat_wind(t.me),
-        round_wind=t.state.round_wind())
+        round_wind=t.state.round_wind(),
+        dora=_dora_types_of(t.state))
 
 
 def _meld_open_han(t: "_MeldTry") -> float:
@@ -1821,22 +1886,31 @@ def _meld_open_han(t: "_MeldTry") -> float:
     根本不进来。原因是实测 `open_han` 在门清候选上几乎恒定（中位 1.93、
     `> 0` 占 100%），那一项只是恒定打折，已经并进 `route_cost_by_count[0]`，
     见 `meld.py` 的 `open_han_weight` 注释。
+
+    2026-12-16 v1.0.7：补传 `dora=dora_types(state.dora_markers)`（与
+    `_meld_lost_han` 同口径）。
     """
     if not t.menzen or not t.cfg.open_han_weight:
         return 0.0
     return potential.open_han_if_opened(
         t.counts,
         seat_wind=t.state.seat_wind(t.me),
-        round_wind=t.state.round_wind())
+        round_wind=t.state.round_wind(),
+        dora=_dora_types_of(t.state))
 
 
 def _meld_ctx(t: "_MeldTry", kind: str, after: int, has_yaku: bool = True,
               counts_after=None, han_after: int = -1,
-              eff_after: int = 0) -> MeldContext:
+              eff_after: int = 0, discard: int | None = None,
+              yaku_progress_after: float = 1.0) -> MeldContext:
     """把局面翻成副露判据要的那几样。
 
     `counts_after` 是「鸣完之后还没打牌」的计数表，`n_safe_after` 要用它；
+    `discard` 是鸣完要打出的那张（从 `counts_after` 里扣掉后算安全容量）；
     不给就按 0 处理（`late_tenpai_safe_min` 默认 0，不影响判据）。
+
+    `yaku_progress_after` 是鸣后**未听牌**时的可副露役最大进度（0~1，
+    `act._meld_value` 返回的第三项）；默认 1.0 = 无风险 / 不适用。
     """
     turn = t.state.turn
     return MeldContext(
@@ -1845,7 +1919,7 @@ def _meld_ctx(t: "_MeldTry", kind: str, after: int, has_yaku: bool = True,
         #: `state.melds` 里暗杠也占一格，但 `route_cost_by_count` /
         #: `meld_threshold_by_count` 标定的是「鸣牌前已有几副露」，暗杠不算。
         #: 用 `len(...)` 的话，一次暗杠会让下一次吃 / 碰走第 1 格
-        #: （成本 1.05 / 门槛 1.3），而不是门清第 0 格（1.83 / 2.6）。
+        #: （成本 1.05 / 门槛 1.3），而不是门清第 0 格（1.86 / 2.6）。
         #: 暗杠 + 吃碰混合时同理：n 只数明副露组，见 `test_act` 的回归钉。
         n_melds=t.state.n_open_melds(t.me),
         #: 鸣**之前**的向听数。`route_cost` 拿它当进度因子——听牌时放弃门清
@@ -1863,10 +1937,13 @@ def _meld_ctx(t: "_MeldTry", kind: str, after: int, has_yaku: bool = True,
         eff_before=t.eff_before,
         eff_after=eff_after,
         turn=turn,
-        #: 精确算，见 `feat.wall_left`。`steal_last_tiles`（抢海底）和
+        #: 精确算，见 `feat.wall_left`。`steal_last_tiles`（错海底）和
         #: `late_tenpai_tiles`（形听）的触发点都吃这个数。
         tiles_left=max(0, wall_left(t.state)),
         gives_tenpai=(after == 0),
+        #: 鸣后未听牌时的可副露役最大进度（0~1）；听牌时不用它（听牌无役由
+        #: `has_yaku_after=False` 直接清零速度与定型）。默认 1.0。
+        yaku_progress_after=yaku_progress_after,
         #: 宝牌多 → 副露后照样有打点，门清那份期权没那么金贵。
         dora=_dora_count(t.state, t.me),
         #: 门清变副露丢掉的番数。立直 1 番必失，其余按 `potential.yaku_parts`
@@ -1885,14 +1962,13 @@ def _meld_ctx(t: "_MeldTry", kind: str, after: int, has_yaku: bool = True,
         #: 和它比，到不了就硬拒（设计稿 8.3）。`han_after < 0`（没听牌、
         #: 算不出番数）时不判——那一层交给 `d_points` 的潜力差。
         target_han=t.plan.target_han,
-        #: 这一张是不是那家的立直宣言牌。破一发只对那一张成立，所以要同时对
-        #: 上「谁打的」和「他刚宣言」两个条件。
-        on_riichi_declaration=(t.target >= 0
-                               and getattr(t.state, "riichi_decl_actor", None)
-                               == t.target),
-        #: 鸣完之后手上有几张安全牌。`late_tenpai_bonus` 的第二道门槛。
-        n_safe_after=(_safe_after_count(t.state, t.me, counts_after)
-                      if counts_after is not None else 0),
+        #: 破一发：当前有立直家的一发仍有效（完整窗口，见 `state.ippatsu_live`）。
+        ippatsu_window=any(getattr(t.state, "ippatsu_live", ())),
+        #: 错海底：若不副露、按当前摸牌顺序海底将由立直家摸。
+        haitei_riichi=_haitei_to_riichi(t.state, t.target),
+        #: 鸣完、打出 `discard` 后手里的安全容量（全场三家 × 威胁权重 × 危险度）。
+        n_safe_after=(_safe_after_count(t.opps, counts_after, t.cfg, discard)
+                      if counts_after is not None else 0.0),
         #: 鸣完打掉一张之后能成的最高番数。`-1` = 没听牌、算不出
         #: （见 `_meld_han_after`）。只在 `target_han > 0` 时算。
         han_after=han_after,
@@ -1933,8 +2009,12 @@ def _meld_points_of(t: "_MeldTry", after_counts, melds_new, tile: int) -> int:
 
 
 def _meld_yaku_gain(t: "_MeldTry", kind: str, win_tile: int, after_counts,
-                    discard: int, after: int, consumed) -> tuple[bool, float]:
-    """`d_points` 里「役种变化」那一块。返回 `(鸣完有没有役, 加多少点)`。
+                    discard: int, after: int, consumed) -> tuple[bool, float, float]:
+    """`d_points` 里「役种变化」那一块。返回 `(鸣完有没有役, 加多少点, 鸣后进度)`。
+
+    `yaku_prog` 是鸣后**未听牌**时的可副露役最大进度（0~1），供 `should_meld`
+    把速度项与定型项按进度折算；听牌时固定 1.0（听牌无役由 `should_meld`
+    按 `has_yaku=False` 直接清零）。
 
     两条来源：
 
@@ -1958,6 +2038,7 @@ def _meld_yaku_gain(t: "_MeldTry", kind: str, win_tile: int, after_counts,
     """
     has_yaku = True
     yaku_pts = 0.0
+    yaku_prog = 1.0
 
     if after <= 0:
         has_yaku, best_pts = _yaku_after_tenpai(
@@ -1968,24 +2049,28 @@ def _meld_yaku_gain(t: "_MeldTry", kind: str, win_tile: int, after_counts,
         # 等于白送。
         if t.menzen or t.before <= 0:
             yaku_pts = meld.yaku_points(best_pts, t.base_pts)
-        #: **听牌但所有和牌张都无役 → 这一手现在和不了。**（2026-12-12 19:37，0.9.215）
+        #: **听牌但所有和牌张都无役 → 这一手现在和不了。**（2026-12-12 19:37，0.9.215；
+        #: 2026-12-16 用户口径已改）
         #:
         #: `_yaku_after_tenpai` 是精确判据：枚举每个和牌张点番，`has_yaku=False`
-        #: 就是「一张都没有役」。这时候剩下的价值只有形听罚符和「摸到能改良的
-        #: 牌再改听」，而 `d_speed` 会把「已经听牌」当成巨大的速度收益。
+        #: 就是「一张都没有役」。
         #:
-        #: `efea5834` 东2局1本场：碰 5p 之后 `3s3s4s5s6p7p7s8p8s9s` 听 3s/6s，
-        #: 手里那张 **9s 破断幺、别无他役** → 和不了；而 `d_speed=4.515` 把
-        #: `V` 顶到 2.925、过了门槛 2.60，就这么碰了。
+        #: **历史（已作废）**：旧口径在这里 `yaku_pts -= yaku_risk_pts` 满格扣 4000，
+        #: 靠 d_points 把 V 压到过不了门槛（`efea5834` 东2局那手碰 5p 听 3s/6s
+        #: 无役，`d_speed=4.515` 把 V 顶到 2.925 就是这么被拦住的）。
         #:
-        #: 扣的是**和 `after > 0` 那条路同一个刻度**（`1 − 可副露役进度`）的满格
-        #: 1.0：折成 `d_points` 之后 V 会低到过不了门槛，等价于否决，但不新增布尔
-        #: 闸（项目规矩：规则书之外的判断都写成权重）。`yaku_risk_pts=0` 时逐位不变。
-        #: 形听罚符那一半由 `late_tenpai_bonus` 负责，它默认 0 = 本来就不给分。
-        if not has_yaku and t.cfg.yaku_risk_pts:
-            yaku_pts -= t.cfg.yaku_risk_pts
+        #: **2026-12-16 用户口径**：听牌无役不再扣 `yaku_risk_pts`，改为
+        #: 1. 打点项记**正的形听打点** `mumyaku_tenpai_pts / max(1.0, 剩余巡目)`，
+        #:    剩余巡目 = `potential.current().yaku_turns_total − state.turn`
+        #:    （默认 17.5 − 巡目，下限 clamp 到 1.0）；`mumyaku_tenpai_pts=0` 时不给；
+        #: 2. `should_meld` 把速度项与定型项清零（听牌无役 = 不能和，不算收益）。
+        #: 形听罚符那一半仍由 `late_tenpai_bonus` 负责，默认 0 = 不给分。
+        #: 听牌有役仍走上面的 `yaku_points`，行为不变；`yaku_prog` 固定 1.0。
+        if not has_yaku:
+            yaku_pts += t.cfg.mumyaku_tenpai_pts / max(
+                1.0, potential.current().yaku_turns_total - t.state.turn)
 
-    if after > 0 and t.cfg.potential_pts_per_point:
+    if after > 0:
         melds_now = list(t.state.melds[t.me])
         flat_now = [x for m in melds_now for x in m["tiles"]]
         flat_after = flat_now + [win_tile] + list(consumed)
@@ -1997,19 +2082,50 @@ def _meld_yaku_gain(t: "_MeldTry", kind: str, win_tile: int, after_counts,
         #: 同样**不加 `27 +`**，见 `_kan_try` 里那段说明。
         sw = t.state.seat_wind(t.me)
         rw = t.state.round_wind()
+        #: 混全带 / 纯全带的两个入参（2026-12-16 修）：开局第一张表宝、这份
+        #: 手牌区仍含赤的种类。`b13` 是鸣前打掉的 13 张、`after_hand` 是鸣后
+        #: 打掉 discard 的手牌区——与 `yaku_parts` 拿到的 counts 同一份口径。
+        _cd = _chanta_dora_of(t.state)
         #: 结构化副露要传：平铺的 `flat_now` 分不出碰和暗杠，三暗刻那一项
         #: 就指着 `kind` 字段。新鸣的这组是碰/吃/大明杠，都算明刻，所以
         #: `kind` 原样传 `pon`/`chi`/`daiminkan` 就是对的。
         melds_after = melds_now + [{"kind": kind,
                                     "tiles": [win_tile] + list(consumed)}]
+        #: **无役风险（2026-12-12，0.9.210；2026-12-16 扩展）**：鸣后没听牌时，
+        #: 听牌那条精确判（`_best_tenpai_points`）用不上——它自己写着「没听牌的
+        #: 手牌还没定型，硬算出来是编的」。这里改用连续刻度：
+        #: `1 − 可副露役最大进度`（`potential.open_yaku_progress`），进度越低
+        #: 越可能无役。折成点数走 `d_points`，**不做硬闸**（理由见
+        #: `MeldConfig.yaku_risk_pts`）。默认 4000（0.9.212），置 0 = 逐位不变。
+        #:
+        #: **必须无条件算**（只看 `after > 0`）：`potential_pts_per_point=0` 时
+        #: 潜力分不参与、`yaku_risk_pts=0` 时罚分为 0，但同一份进度还要返回给
+        #: `should_meld`，把速度项与定型项按 `prog` 折算（2026-12-16 用户口径）。
+        yaku_prog = open_yaku_progress(
+            after_hand, flat_after, len(melds_now) + 1, melds_after,
+            seat_wind=sw, round_wind=rw,
+            dora=dora_types(t.state.dora_markers), turn=t.state.turn,
+            chanta_dora=_cd,
+            hand_red_kinds=_hand_red_kinds_in(t.state, after_hand))
+        if t.cfg.yaku_risk_pts:
+            yaku_pts -= t.cfg.yaku_risk_pts * (1.0 - yaku_prog)
+        #: 潜力分只在 `potential_pts_per_point` 非零时算（保持原行为）；
+        #: 关掉时上面那份进度照样返回。
+        if not t.cfg.potential_pts_per_point:
+            return has_yaku, yaku_pts, yaku_prog
+
         v_before = yaku_value(b13, flat_now, len(melds_now), sw, rw,
                               melds=melds_now,
                               dora=dora_types(t.state.dora_markers),
-                              turn=t.state.turn)
+                              turn=t.state.turn,
+                              chanta_dora=_cd,
+                              hand_red_kinds=_hand_red_kinds_in(t.state, b13))
         v_after = yaku_value(after_hand, flat_after, len(melds_now) + 1, sw, rw,
                              melds=melds_after,
                              dora=dora_types(t.state.dora_markers),
-                             turn=t.state.turn)
+                             turn=t.state.turn,
+                             chanta_dora=_cd,
+                             hand_red_kinds=_hand_red_kinds_in(t.state, after_hand))
         #: 归一化用的除数：还差几个面子。最少按 1 算，避免 need=0 时除零
         #: ——四副露之后再鸣，`need` 已经是 0，那一档本来也不该进来。
         nb = max(1, 4 - len(melds_now))
@@ -2029,27 +2145,15 @@ def _meld_yaku_gain(t: "_MeldTry", kind: str, win_tile: int, after_counts,
                   else t.cfg.potential_up_scale)
         yaku_pts += _diff * _scale * t.cfg.potential_pts_per_point
 
-        #: **无役风险（2026-12-12，0.9.210）**：鸣后没听牌时，听牌那条精确判
-        #: （`_best_tenpai_points`）用不上——它自己写着「没听牌的手牌还没定型，
-        #: 硬算出来是编的」。这里改用连续刻度：`1 − 可副露役最大进度`，进度越低
-        #: 越可能无役。折成点数走 `d_points`，**不做硬闸**（理由见
-        #: `MeldConfig.yaku_risk_pts`）。默认 4000（0.9.212），置 0 = 逐位不变。
-        if t.cfg.yaku_risk_pts:
-            _prog = open_yaku_progress(
-                after_hand, flat_after, len(melds_now) + 1, melds_after,
-                seat_wind=sw, round_wind=rw,
-                dora=dora_types(t.state.dora_markers), turn=t.state.turn)
-            yaku_pts -= t.cfg.yaku_risk_pts * (1.0 - _prog)
-
-    return has_yaku, yaku_pts
+    return has_yaku, yaku_pts, yaku_prog
 
 
 def _meld_value(t: "_MeldTry", kind: str, win_tile: int, after_counts,
                 discard: int, after: int, eff: int,
-                consumed) -> tuple[MeldValue, bool]:
+                consumed) -> tuple[MeldValue, bool, float]:
     """造出这一手的三维增量。**加一维就加在这个构造里。**"""
-    has_yaku, yaku_pts = _meld_yaku_gain(t, kind, win_tile, after_counts,
-                                         discard, after, consumed)
+    has_yaku, yaku_pts, yaku_prog = _meld_yaku_gain(
+        t, kind, win_tile, after_counts, discard, after, consumed)
 
     after_hand = list(after_counts)
     after_hand[discard] -= 1
@@ -2118,7 +2222,7 @@ def _meld_value(t: "_MeldTry", kind: str, win_tile: int, after_counts,
         d_safety=meld.safety_gain(t.counts, after_hand, t.opps, t.cfg),
         d_value=d_value,
     )
-    return v, has_yaku
+    return v, has_yaku, yaku_prog
 
 
 def _meld_accept(t: "_MeldTry", kind: str, win_tile: int, after_counts,
@@ -2193,8 +2297,8 @@ def _meld_accept(t: "_MeldTry", kind: str, win_tile: int, after_counts,
         return False, None
     discard, after, eff = choice
 
-    v, has_yaku = _meld_value(t, kind, win_tile, after_counts, discard, after,
-                              eff, consumed)
+    v, has_yaku, yaku_prog = _meld_value(t, kind, win_tile, after_counts,
+                                         discard, after, eff, consumed)
     #: 番数门槛那一层：**只有本局真有要求时才花这笔钱**（枚举和牌张逐张点番）。
     han_after = (_meld_han_after(t, kind, win_tile, after_counts, discard, consumed)
                  if t.plan.target_han > 0 else -1)
@@ -2211,10 +2315,15 @@ def _meld_accept(t: "_MeldTry", kind: str, win_tile: int, after_counts,
         if _far is not None and _far.place < _near.place:
             _up = _near.place - _far.place
             v = replace(v, d_points=v.d_points * (1.0 + t.cfg.goal_up_bonus * _up))
+    #: 未听牌时把「可副露役最大进度」传给 ctx，让 `should_meld` 按
+    #: `1 − 无役风险 = prog` 折算速度项与定型项（2026-12-16 用户口径）。
+    #: 听牌时 `_meld_yaku_gain` 固定返回 1.0，且系数由 `gives_tenpai` /
+    #: `has_yaku_after` 决定，不读这个值。
     ok = should_meld(v, _meld_ctx(t, kind, after, has_yaku,
                                   counts_after=after_counts,
                                   han_after=han_after,
-                                  eff_after=eff),
+                                  eff_after=eff, discard=discard,
+                                  yaku_progress_after=yaku_prog),
                      t.cfg, t.level).take is True
     return ok, discard
 

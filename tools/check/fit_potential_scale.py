@@ -183,7 +183,8 @@ def main() -> int:
     # 过原点最小二乘：k = Σ(x·y) / Σ(x²)
     k = float((xs * ys).sum() / (xs * xs).sum())
     print(f"\n**过原点回归：1 分 = {k:,.1f} 点**")
-    print("（现行 `potential_pts_per_point` = 126，12-08 是按分值放大的中位数缩出来的）")
+    print("（现行 `potential_pts_per_point` = 63，2026-12-16 由 126 折半；"
+          "126 是 12-08 按分值放大的中位数缩出来的）")
 
     #: **过原点回归会被均值比主导**（`E[y]/E[x]`），y 与 x 弱相关时它估的不是
     #: 边际关系。真正对得上 `d_points` 用法的是**条件斜率**：带截距 OLS 的斜率，

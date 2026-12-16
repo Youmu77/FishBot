@@ -463,7 +463,7 @@ def main() -> int:
 def _args(argv: list[str]) -> tuple[int, int]:
     """份数 / 进程数。份数不给就是全部。"""
     n = 0
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     i = 0
     while i < len(argv):
         a = argv[i]

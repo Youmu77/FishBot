@@ -99,7 +99,7 @@ def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 30
     rows: list[dict] = []
     picked = [0, 0]
-    with cf.ProcessPoolExecutor(max_workers=min(16, os.cpu_count() or 1)) as ex:
+    with cf.ProcessPoolExecutor(max_workers=min(12, os.cpu_count() or 1)) as ex:
         for part, ch in ex.map(work, [10300 + i for i in range(n)]):
             rows.extend(part)
             picked[0] += ch[0]

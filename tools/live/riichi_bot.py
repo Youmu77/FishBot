@@ -379,6 +379,21 @@ def selftest() -> int:
     return 0 if bad == 0 else 1
 
 
+#: 线上每半庄 `meld.speed_weight` 的抽样口径（2026-12-16 19:39 用户定）：
+#: 轴 1.6、标准差 0.15 的正态，尾部削平（钳）到 [1.3, 1.9]（两者恰为 ±2σ）。
+SPEED_WEIGHT_MEAN = 1.6
+SPEED_WEIGHT_SIGMA = 0.15
+SPEED_WEIGHT_MIN = 1.3
+SPEED_WEIGHT_MAX = 1.9
+
+
+def _draw_speed_weight(rng: random.Random) -> float:
+    """每半庄抽一次 `meld.speed_weight`：N(1.6, 0.15) 尾部钳到 [1.3, 1.9]，保留 3 位小数。"""
+    x = rng.gauss(SPEED_WEIGHT_MEAN, SPEED_WEIGHT_SIGMA)
+    x = min(SPEED_WEIGHT_MAX, max(SPEED_WEIGHT_MIN, x))
+    return round(x, 3)
+
+
 def main() -> int:
     args = sys.argv[1:]
     if "--selftest" in args:
@@ -410,15 +425,15 @@ def main() -> int:
         games = int(args[args.index("--games") + 1])
     #: 每半庄随机的 `meld.speed_weight`。**只改鸣牌口径**（`meld.py:2473`），
     #: 打牌层不读它——`_speed_weights` 走的是 `plan.speed`，不是这个。
-    #: **0.10.6 起基线为 1.10~1.60**（2026-12-15 第二轮 2×2：1.10~1.60 − 1.35~1.80
-    #: 主效应顺位 −0.0306（t −2.65）、奖励 +1.807（t +3.02）；与 `yaku_pref_scale` 0.35
-    #: 配套的四格最好 1.10~1.60×0.35 = 2.4424；交互不过线，0.35 档 3−1 −0.0220（t −1.38）。
-    #: 表 `测试报告/yaku_pref_scale-speed_range-2x2-8000-2026-12-15.md`。以下为旧 1.35~1.80 来历：
-    #: 区间来自 12 档细扫（`_tmp_logs/scan_speed_weight_6000_fine.txt`，500 种子/档）：
-    #: 1.35~1.85 顺位 2.493~2.522、全部 |t| < 1.2；满1 副露 27.8%~39.5%
-    #: （人类 35~40%，见 `meld.py:504`），满2 9.4%~14.3%（人类 15%）。
-    #: 上限取 1.80 不取 1.85：1.85 的满1 已到人类上沿，再往上是 2.0 档，粗扫下
-    #: 顺位 2.5750（t +2.76）、满1 43% 已超出人类区间，没有余量。
+    #: **2026-12-16 19:39 用户定（现行口径）**：轴 **1.6**、σ=0.15 的正态
+    #: **N(1.6, 0.15)** 削平到 **[1.3, 1.9]**——1.3 / 1.9 恰为 ±2σ，超出尾部
+    #: **钳到边界**（不是重采样、不是截断重归一），再 `round(..., 3)`；轴/默认
+    #: 1.6 来自 16 档扫参（`测试报告/lead-2026-12-16-speed_weight-扫描.md`）：
+    #: #6~#15 不显著，`MeldConfig.speed_weight` 默认同步改为 1.6。
+    #: 这取代了 2026-12-16 早些时候的均匀分布（uniform）基线公式——待办 13 原写的
+    #: `[max(0.9, 0.85*baseline), min(1.9, 1.3*baseline)]` 已被用户 19:39 新指令取代。
+    #: 保留 `MJ_SPEED_JITTER` 开关（0/off/false/no 关）与 `--seed` 复现。
+    #: 历史：0.10.6 起的基线是均匀分布 1.10~1.60（更早为 1.35~1.80），现已作废。
     jitter = os.environ.get("MJ_SPEED_JITTER", "1").strip().lower() not in (
         "0", "off", "false", "no")
     seed = None
@@ -433,7 +448,7 @@ def main() -> int:
         n += 1
         if jitter:
             #: 每半庄重设一次，不按局——同一半庄内风格一致，局与局之间不可比。
-            meld.configure(speed_weight=round(rng.uniform(1.10, 1.60), 3))
+            meld.configure(speed_weight=_draw_speed_weight(rng))
         label = "不限场数" if games <= 0 else f"共 {games} 场"
         print(f"\n=== 第 {n} 场（{label}）"
               f"speed_weight={meld.current().speed_weight:.3f} ===")

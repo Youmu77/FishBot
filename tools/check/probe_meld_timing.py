@@ -143,7 +143,7 @@ def main() -> int:
         import concurrent.futures as cf
         import os
         seeds = [6000 + i for i in range(n)]
-        workers = min(16, n, os.cpu_count() or 1)
+        workers = min(12, n, os.cpu_count() or 1)
         with cf.ProcessPoolExecutor(max_workers=workers) as ex:
             rows = list(ex.map(scan_bot, seeds))
         report(rows, "bot 座位 0", n)

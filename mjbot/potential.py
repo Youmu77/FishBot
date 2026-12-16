@@ -287,9 +287,9 @@ class PotentialConfig:
     #: **再 × 1.8**：4 组 = 3 刻 + 1 对（混老头的听牌态）或 4 刻 + 雀头，该顶到
     #: 满分；不加这条，3 刻 + 1 对只有 0.76。
     #:
-    #: **中张干扰只扣成形的结构**（面子 / 两面搭子 / 宝牌）——用户 2026-12-14：
-    #: 「不需要中张占比惩罚，仅惩罚中张两面搭子、面子或宝牌即可」。孤张中张
-    #: 不扣，它随时能打掉，和 `_honor_cost(pairs_only=True)` 同一个道理。
+    #: **速度层阻力只数线外结构**（2026-12-16 用户口径，v1.0.7）：所有无曲线役
+    #: 共用 `_out_rival_cost`，只数线外牌组成的搭子、对子、顺子/刻子、线外宝牌；
+    #: 线外浮牌（含中张浮牌、字牌孤张）不计阻力。详见 `_out_rival_cost`。
     grp_trip_pts: float = 20.0
     grp_pair_pts: float = 5.0
     grp_single_pts: float = 1.0
@@ -298,9 +298,14 @@ class PotentialConfig:
     grp_bonus_groups: int = 4
     #: 绿一色的顺子（234s 全绿）按一组记：和刻子同权 20。
     ryuuiisou_run_pts: float = 20.0
-    grp_mid_mianzi_cost: float = 2.0
-    grp_mid_ryanmen_cost: float = 1.0
-    grp_mid_dora_cost: float = 1.5
+    #: ── 无曲线役的线外阻力系数（2026-12-16 用户口径，v1.0.7）──
+    #: 只数完全由线外牌组成的结构：顺子/刻子 2.0、搭子（只两面 23~78）1.0、
+    #: 对子 1.1、线外宝牌每张 1.5。对子 1.1 沿用旧清老头字牌对子的折算值
+    #: （0.5 × `_honor_cost` 的 2.2）；线外浮牌（中张浮牌、字牌孤张）不计。
+    grp_out_mianzi_cost: float = 2.0
+    grp_out_taatsu_cost: float = 1.0
+    grp_out_pair_cost: float = 1.1
+    grp_out_dora_cost: float = 1.5
 
     #: 大四喜的加成（2026-12-14 用户定）：「大四喜和小四喜档位共线」——四种风牌
     #: 在手牌 + 副露里各至少 2 张时，小四喜的进度 **× 1.1**，不新增 `大四喜` 项。
@@ -392,8 +397,9 @@ class PotentialConfig:
     #: 清老头（役满）。混老头 + 一张字牌都没有——整手只有 111 / 999 的刻子。
     #:
     #: **和混老头的关系同清一色对混一色**：清老头的手牌必然满足混老头，两条路
-    #: 都给分（叠加）。潜力分不是番数结算，番数那一层由 `yaku.py` 的
-    #: `_all_yaochu` 判互斥，两层口径不同，别一起改。
+    #: 都在一般型内给分（叠加）。总分层的三路线互斥（国士 / 七对子 / 一般型之和
+    #: 取最高，`yaku_total`，2026-12-16 v1.0.6）不改变这一点；清老头与混老头同属
+    #: 一般型。番数那一层由 `yaku.py` 的 `_all_yaochu` 判互斥，两层口径不同。
     #:
     #: 用户 2026-12-10 17:5x：「清老头同」——三对起的门槛和混老头共用
     #: `honroutou_pairs_min`，只是分子只数 111 / 999，不含字牌。
@@ -418,8 +424,9 @@ class PotentialConfig:
     #:     绿一色  全绿牌（含发）     分子数 `_GREEN` 那六种
     #:
     #: **字一色的手牌必然满足混老头**（全字牌 ⊂ 全幺九字牌），两条路都给分，
-    #: 和「清老头 ↔ 混老头」「清一色 ↔ 混一色」同一个规矩：潜力分是叠加的，
-    #: 互斥只在 `yaku.py` 的番数结算那一层。
+    #: 和「清老头 ↔ 混老头」「清一色 ↔ 混一色」同一个规矩：**一般型内部**叠加；
+    #: 总分层的互斥只有三路线取最高（国士 / 七对子 / 一般型之和，`yaku_total`，
+    #: 2026-12-16 v1.0.6）；番数结算那一层仍由 `yaku.py` 判互斥。
     tsuuiisou: float = 12.0
     #: 绿一色（役满）。整手只有 234 / 666 / 888 索和发。
     #:
@@ -978,19 +985,30 @@ _PROB_CURVE: dict[str, tuple[tuple[float, float], ...]] = {
         (0.72667224, 10.4476), (1.00000000, 27.7939),
     ),
     "混全带": (
-        #: 2026-12-11 重拟：去掉 `chanta_side_min` 那道占比门禁之后，同一批决策点
-        #: 里「组数进度满分」的样本也包含了原来被挡掉的手牌，所以高端从 1.8469
-        #: 降到 1.1173（低端反而从 0.0031 升到 0.0184——进门的弱手牌更多了）。
-        (0.00000000, 0.0000), (0.01562076, 0.0000), (0.02779136, 0.0184),
-        (0.06251019, 0.0184), (0.11111111, 0.0188), (0.14061396, 0.0188),
-        (0.24998642, 0.0935), (0.39062755, 0.0935), (0.44444444, 0.0992),
-        (0.56251019, 0.1504), (0.69445803, 0.1504), (0.76563434, 0.2446),
-        (1.00000000, 1.1173),
+        #: **2026-12-16 用户口径（v1.0.5）：不再是成役率观测曲线，改为「完成度」
+        #: 设计曲线。** 原始 2026-12-11 PAVA 曲线（末值 1.1173）的 x 轴是旧算法
+        #: 分值，与 `_chanta_new_total` 新算法的 `_base = chanta × prog²` 对不上：
+        #: 中段出平台、10→11 跳升，raw 8.5 只到满值 11.1%。新形状同混全 / 纯全
+        #: 一条：`y = 100 × x^2.486365`（`x = _base / chanta = (raw/12)²`），
+        #: 末值 100 = 满值百分比；**锚点 raw 8.5（x = 0.50173611）→ 满值 18.0%**，
+        #: 对齐清一色 10 张（10/13 同门，18.3%）/ 对对和「1 暗刻 + 3 个中张对子」
+        #: （18.1%）；即完成度 = (raw/12)^4.973。y 的绝对值只当形状用（`_score`
+        #: 除末值归一），不再有「成役率百分点」含义；将来重测再整条换掉。
+        (0.00000000, 0.0000), (0.01562076, 0.0032), (0.02779136, 0.0135),
+        (0.06251019, 0.1015), (0.11111111, 0.4240), (0.14061396, 0.7615),
+        (0.24998642, 3.1842), (0.39062755, 9.6599), (0.44444444, 13.3151),
+        (0.50173611, 18.0000), (0.56251019, 23.9184), (0.69445803, 40.3900),
+        (0.76563434, 51.4796), (1.00000000, 100.0000),
     ),
     "纯全带": (
-        #: 2026-12-11 重拟，混全带的下游。
-        (0.00000000, 0.0000), (0.03529644, 0.0000), (0.16723320, 0.0093),
-        (0.46584980, 0.0113), (0.73003953, 0.0475), (1.00000000, 0.8934),
+        #: 2026-12-16 同混全带（v1.0.5，用户口径）：旧 2026-12-11 观测曲线（末值
+        #: 0.8934）作废，与混全带共用同一形状 `100 × x^2.486365`、同一锚点
+        #: （raw 8.5 → 满值 18.0%）。x 同样是 `_base / chanta = (raw/12)²`。
+        (0.00000000, 0.0000), (0.01562076, 0.0032), (0.02779136, 0.0135),
+        (0.06251019, 0.1015), (0.11111111, 0.4240), (0.14061396, 0.7615),
+        (0.24998642, 3.1842), (0.39062755, 9.6599), (0.44444444, 13.3151),
+        (0.50173611, 18.0000), (0.56251019, 23.9184), (0.69445803, 40.3900),
+        (0.76563434, 51.4796), (1.00000000, 100.0000),
     ),
     "七对子": (
         (0.00000000, 0.0000), (0.19301879, 0.2148), (0.24400085, 1.1400),
@@ -1143,6 +1161,9 @@ _YAKU_PREF: dict[str, float] = {
     "对对和": 1.5,
     "三色": 1.9,
     "混全带": 1.35,
+    #: 2026-12-16 用户定（v1.0.5）：纯全带新增独立偏好系数，暂参照清一色 = 1.2；
+    #: 混全带维持 1.35（曲线修正后不再额外加偏好）。旧 `_YAKU_PREF_LEGACY` 不补。
+    "纯全带": 1.2,
     "小三元": 3.0,
     "一杯口": 1.2,
     "平和": 1.2,
@@ -1420,10 +1441,28 @@ def _r_of(counts13, need: int, penalty: float, pair_extra: float = 0.6) -> float
     return _r_cached(tuple(counts13), need, penalty, pair_extra)
 
 
+def yaku_total(parts: dict[str, float]) -> float:
+    """`yaku_parts` 的**潜力总分**：三路线互斥取最高（2026-12-16 用户定）。
+
+    三条路线（和 `yaku.py` 的结算候选一致）：
+
+        国士      `parts["国士"]`
+        七对子    `parts["七对子"]`
+        一般型    其余全部役之和（= 除「国士」「七对子」外的所有分项）
+
+    总分 = `max(国士, 七对子, 一般型之和)`。国士 / 七对子不再与一般型分相加；
+    一般型内部（如 混老头 + 混全带）仍按原口径叠加。只改总分这一层，
+    `yaku_parts` 返回的分项原样不动（分项是标定 / 日志用的）。
+    """
+    general = sum(v for k, v in parts.items() if k not in ("国士", "七对子"))
+    return max(parts.get("国士", 0.0), parts.get("七对子", 0.0), general)
+
+
 def yaku_value(counts13, meld_tiles=(), n_melds: int = 0,
                seat_wind: int = 27, round_wind: int = 27,
                cfg: PotentialConfig | None = None,
-               melds=None, dora=None, turn: int = 0) -> float:
+               melds=None, dora=None, turn: int = 0,
+               chanta_dora=None, hand_red_kinds=None) -> float:
     """打完一张之后这手牌的役种潜力。`counts13` 是**打完**的手牌。
 
     `meld_tiles` 是已经副露出去的牌（平铺的 id 列表），`n_melds` 是副露**组数**
@@ -1433,18 +1472,27 @@ def yaku_value(counts13, meld_tiles=(), n_melds: int = 0,
     分不出碰和暗杠，也分不出副露顺子。副露在手时**必须传**，否则混全带的
     带幺组和死牌判定都只看手牌（2026-12-15 修）。
 
-    `dora` 是宝牌**种类**集合、`turn` 是自己已摸次数，只有混一色 / 清一色要
-    （线外宝牌的机会成本、还剩多少巡够不够补齐）。
+    `dora` 是宝牌**种类**集合、`turn` 是自己已摸次数：混一色 / 清一色要
+    （线外宝牌的机会成本、还剩多少巡够不够补齐）；`dora` 自 v1.0.7（2026-12-16）
+    起 7 项无曲线役的线外阻力也要（线外宝牌每张折速度，线内宝牌不计）。
 
-    只是 `yaku_parts` 的求和——**分项都在那边**，标定和调参要看得见每一项
-    各给了多少分，否则总分涨了也不知道是谁涨的。
+    `chanta_dora` / `hand_red_kinds` 是混全带 / 纯全带的两个入参（开局第一张
+    表宝的牌种、手牌区赤五种类集合），`yaku_value` 原样透传给 `yaku_parts`。
+    2026-12-16 补：之前这两个参数只加在 `yaku_parts`，本函数和
+    `open_yaku_progress` 没有，调用方传不进来。不传 = 不乘对应倍率（旧行为）。
+
+    总分走 `yaku_total` 的**三路线互斥**口径（国士 / 七对子 / 一般型之和取最高；
+    2026-12-16 用户定），不再是对 `yaku_parts` 的简单求和。**分项都在那边**，
+    标定和调参要看得见每一项各给了多少分，否则总分涨了也不知道是谁涨的。
 
     `cfg.scale` 在最后一步才乘（默认 1.0 = 恒等），所以它缩放的是**整份**
     潜力分，不参与任何一项的内部判据——A/B 要的是「同样的形状、不同的量级」
     或反过来，两者不能混在一起。
     """
-    total = sum(yaku_parts(counts13, meld_tiles, n_melds,
-                           seat_wind, round_wind, cfg, melds, dora, turn).values())
+    total = yaku_total(yaku_parts(counts13, meld_tiles, n_melds,
+                                  seat_wind, round_wind, cfg, melds, dora, turn,
+                                  chanta_dora=chanta_dora,
+                                  hand_red_kinds=hand_red_kinds))
     c = cfg if cfg is not None else current()
     if c.scale == 1.0:
         return total
@@ -1951,48 +1999,71 @@ def _grp_points(counts, kinds, c: "PotentialConfig",
     return s, groups
 
 
-def _mid_rival_cost(counts, dora, c: "PotentialConfig") -> float:
-    """四色役的**中张干扰阻力**（2026-12-14 用户口径）。
+def _out_rival_cost(counts, line, dora, c: "PotentialConfig") -> float:
+    """无曲线役的**线外结构阻力**（2026-12-16 用户口径，v1.0.7）。
 
-    用户原话：「不需要中张占比惩罚，仅惩罚中张两面搭子、面子或宝牌即可」。
+    用户原话：「所有无曲线役的阻力均只考虑线外搭子、对子、顺子/刻子、宝牌，
+    中张浮牌在速度层不计入阻力」。
 
-    所以只数**已经成形的中张结构**，孤张中张不扣——它随时能打掉，和
-    `_honor_cost(pairs_only=True)` 里「孤张字牌不计阻力」是同一个道理：
+    `line` 是这一役的计分 kinds（线内牌种）；其余牌种都是线外。只数**完全
+    由线外牌组成**的结构，每类乘一个配置系数：
 
-        成形面子（顺子 / 刻子）  `grp_mid_mianzi_cost`（默认 2.0）
-        两面搭子（23~78）        `grp_mid_ryanmen_cost`（默认 1.0）
-        中张宝牌                 `grp_mid_dora_cost`（默认 1.5 / 张）
+        顺子 / 刻子（线外）          `grp_out_mianzi_cost`（默认 2.0）
+        对子（线外两张同种）          `grp_out_pair_cost`（默认 1.1）
+        两面搭子（线外 23~78）        `grp_out_taatsu_cost`（默认 1.0）
+        线外宝牌                     `grp_out_dora_cost`（默认 1.5 / 张）
 
-    「中张」= 数牌 2~8。顺子只在三张都落在 2~8 时计入（123 / 789 不算），
-    搭子只在两张都在 2~8 且不是边张时计入。`counts` 要**含副露**。
+    不计的：线外浮牌（包括中张浮牌、字牌孤张——随时能打掉，速度上不构成
+    阻力）；线内牌组成的面子 / 对子 / 搭子（那是进度分子）；线内与线外的
+    混合搭子（如绿一色的 12s：线外的 1s 只是可打掉的浮牌，线内的 2s 仍有用）。
+
+    **搭子只计两面**（用户 2026-12-16 补充：「线外搭子基本只计两面，拆坎张影响
+    不算特别大」）：12 / 89 边张与 13~79 嵌张都不计，也不为多凑一个嵌张做
+    最大匹配。拆牌顺序：刻子 → 顺子 → 对子 → 两面搭子，都在线外牌的工作
+    副本上拆，每个结构只计一次。**旧 `_mid_rival_cost` 的两个毛病**
+    （只认中张、对子不计；刻子扣了分后牌没从副本移除，相邻搭子/顺子会把
+    同一张再算一遍）在这里一并修掉。`counts` 要**含副露**。
     """
+    rest = [0] * 34
+    for t in range(34):
+        if t not in line:
+            rest[t] = counts[t]
     cost = 0.0
-    for t in range(_Z):
-        if 0 < t % 9 < 8 and counts[t] >= 3:
-            cost += c.grp_mid_mianzi_cost
+    for t in range(34):
+        if rest[t] >= 3:
+            rest[t] -= 3
+            cost += c.grp_out_mianzi_cost
     for base in (0, 9, 18):
-        rest = [counts[base + i] for i in range(9)]
-        # 成形顺子：起点 2~6（234 到 678），三张全在中张区间
-        for i in range(1, 6):
-            while rest[i] >= 1 and rest[i + 1] >= 1 and rest[i + 2] >= 1:
-                rest[i] -= 1
-                rest[i + 1] -= 1
-                rest[i + 2] -= 1
-                cost += c.grp_mid_mianzi_cost
-        # 两面搭子：23 / 34 / 45 / 56 / 67 / 78
+        for i in range(7):
+            while rest[base + i] and rest[base + i + 1] and rest[base + i + 2]:
+                rest[base + i] -= 1
+                rest[base + i + 1] -= 1
+                rest[base + i + 2] -= 1
+                cost += c.grp_out_mianzi_cost
+    for t in range(34):
+        if rest[t] >= 2:
+            rest[t] -= 2
+            cost += c.grp_out_pair_cost
+    for base in (0, 9, 18):
+        # 只计两面：23 / 34 / 45 / 56 / 67 / 78（12、89 边张与嵌张不计）
         for i in range(1, 7):
-            while rest[i] >= 1 and rest[i + 1] >= 1:
-                rest[i] -= 1
-                rest[i + 1] -= 1
-                cost += c.grp_mid_ryanmen_cost
+            while rest[base + i] and rest[base + i + 1]:
+                rest[base + i] -= 1
+                rest[base + i + 1] -= 1
+                cost += c.grp_out_taatsu_cost
     if dora:
-        cost += c.grp_mid_dora_cost * sum(
-            counts[t] for t in range(_Z) if 0 < t % 9 < 8 and t in dora)
+        cost += c.grp_out_dora_cost * sum(
+            counts[t] for t in range(34) if t not in line and t in dora)
     return cost
 
 
 def _honor_cost(counts, pairs_only: bool = False) -> float:
     """字牌对「一张字牌都不许有」这条路线的**阻力**，不是布尔。
+
+    **2026-12-16（v1.0.7）起只有清一色还在用**（`pairs_only=True`，只数成对/
+    成刻的字牌，孤张不计）。清老头改走无曲线役统一的 `_out_rival_cost`：字牌
+    孤张是浮牌、不计阻力，字牌对子/刻子按线外对子/刻子计。默认
+    `pairs_only=False`（孤张也数）保留给旧口径的对照与单测，默认路径不读。
 
     用户 2026-12-10 18:0x 点破的那个区分：
 
@@ -2089,7 +2160,7 @@ _YAKU_HAN = (
 
 
 def _yaku_progress(counts13, seat_wind: int, round_wind: int,
-                   c: PotentialConfig) -> dict[str, float]:
+                   c: PotentialConfig, dora=None) -> dict[str, float]:
     """每个役「这手牌有多大把握在走这条路」，夹到 [0, 1]。被消融的役不出现。
 
     `yaku_parts` 的分项已经是「成立度 × 常量」，常量按做牌权重拍过，所以
@@ -2100,6 +2171,10 @@ def _yaku_progress(counts13, seat_wind: int, round_wind: int,
     不带 `cfg`，于是 `han_split(cfg=…)` / `lost_han_if_opened(cfg=…)` 收下的
     配置被**静默吞掉**，一律读 `current()`。`yaku_grad` 转默认那一刻它才露出来
     ——两种 cfg 算出的番数一模一样，而期望值对不上。
+
+    `dora` 是宝牌种类集合（`frozenset[int]`，同 `yaku_parts`），2026-12-16 v1.0.7
+    起往下透传（线外宝牌惩罚：混一色 / 清一色与 7 项无曲线役）；`None` = 没有
+    宝牌信息（旧调用逐位不变）。
     """
     #: **进度必须从老分值反推，不能从当前配置的分值反推。**
     #:
@@ -2112,7 +2187,7 @@ def _yaku_progress(counts13, seat_wind: int, round_wind: int,
     #: 就多一项看不见的偏差。
     _c0 = replace(c, yaku_pph=0.0) if c.yaku_pph else c
     parts = yaku_parts(counts13, (), 0, seat_wind=seat_wind,
-                       round_wind=round_wind, cfg=_c0, melds=[])
+                       round_wind=round_wind, cfg=_c0, melds=[], dora=dora)
     prog: dict[str, float] = {}
     for name, field, _m, _o, _b in _YAKU_HAN:
         const = getattr(c, field)
@@ -2187,7 +2262,8 @@ def _whole_yaku_blocked(name, counts, meld_tiles, melds) -> bool:
 def open_yaku_progress(counts, meld_tiles=(), n_melds: int = 0, melds=None,
                        seat_wind: int = 27, round_wind: int = 27,
                        dora=None, turn: int = 0,
-                       cfg: PotentialConfig | None = None) -> float:
+                       cfg: PotentialConfig | None = None,
+                       chanta_dora=None, hand_red_kinds=None) -> float:
     """鸣后手牌在**可副露役**里的最大进度（0~1）。0 = 完全看不出役。
 
     2026-12-12 为鸣牌判据的「无役风险」新增（`开发记录.md` 0.9.210）。和
@@ -2205,13 +2281,19 @@ def open_yaku_progress(counts, meld_tiles=(), n_melds: int = 0, melds=None,
 
     它不是概率，是「最像的那个役走到哪了」：`0.5` 大致等于「这条路走了一半」。
     调用方拿 `1 − 它` 当无役风险的连续刻度，用权重折成点数，不做硬闸。
+
+    `chanta_dora` / `hand_red_kinds` 原样透传给 `yaku_parts`（2026-12-16 补）：
+    与 `yaku_value` 同口径——开局第一张表宝的牌种、这份手牌区仍含赤五的种类
+    集合；不传 = 没有宝牌 / 赤牌信息（旧调用方逐位不变）。
     """
     c = cfg or current()
     #: 同 `_yaku_progress`：进度必须从老分值反推，`yaku_pph > 0` 时量纲会换。
     _c0 = replace(c, yaku_pph=0.0) if c.yaku_pph else c
     parts = yaku_parts(counts, meld_tiles, n_melds,
                        seat_wind=seat_wind, round_wind=round_wind,
-                       cfg=_c0, melds=melds, dora=dora, turn=turn)
+                       cfg=_c0, melds=melds, dora=dora, turn=turn,
+                       chanta_dora=chanta_dora,
+                       hand_red_kinds=hand_red_kinds)
     best = 0.0
     for name, field, _m, open_han, taken_by in _YAKU_HAN:
         if open_han <= 0:                     # 门清限定，副露后不成役
@@ -2221,7 +2303,21 @@ def open_yaku_progress(counts, meld_tiles=(), n_melds: int = 0, melds=None,
             #: `混一色` 被 `清一色` 接管——它们的 `parts` 是「低档份额」，
             #: 除以低档常量会虚高（723 的 `纯全带` 就这么冲到 1.0，而实际
             #: 每副露都带幺九的条件根本不满足）。由接管方代表这条路。
-            continue
+            #:
+            #: **2026-12-16 用户口径（混全带回退）**：混全带的接管项
+            #: `纯全带 / 混老头` 若**全部被 `_whole_yaku_blocked` 阻断**，
+            #: 升级路径已经不存在，这条路只剩混全带——不跳过，让混全带按
+            #: 自己的 `parts / const` 参与进度比较（它自己下面仍要过整手
+            #: 阻断与 `const > 0`）。只要还有任一接管项没被阻断，仍维持
+            #: 原跳过；其它被接管役（如混一色 → 清一色）行为不变。
+            if name == "混全带":
+                _blockers = (taken_by if isinstance(taken_by, tuple)
+                             else (taken_by,))
+                if not all(_whole_yaku_blocked(b, counts, meld_tiles, melds)
+                           for b in _blockers):
+                    continue
+            else:
+                continue
         if name in _WHOLE_HAND_YAKU and _whole_yaku_blocked(
                 name, counts, meld_tiles, melds):
             #: **整体属性役一旦被破坏就直接出局**（2026-12-12 用户分类）：
@@ -2254,7 +2350,8 @@ def _yaku_rows(prog: dict[str, float]):
 
 
 def han_split(counts13, seat_wind: int = 27, round_wind: int = 27,
-              cfg: PotentialConfig | None = None) -> tuple[float, float, int]:
+              cfg: PotentialConfig | None = None,
+              dora=None) -> tuple[float, float, int]:
     """一次算完 `(丢几番, 还剩几番, 成立的役种个数)`。见 `_YAKU_HAN`。
 
     **拟合脚本用这个，不要分别调 `lost_han_if_opened` 和 `open_han_if_opened`**：
@@ -2264,9 +2361,12 @@ def han_split(counts13, seat_wind: int = 27, round_wind: int = 27,
     `counts13` 是**鸣之前**的 13 张（门清口径）。已副露的手牌没有这两个量：
     平和 / 一杯口 / 七对子早就不成役了，`lost` 只剩立直那 1 番、`open` 也
     算不出「门清时值几番」——调用方要自己按 `n_melds == 0` 决定算不算。
+
+    `dora` 原样透传 `_yaku_progress` → `yaku_parts`（线外宝牌惩罚；2026-12-16
+    v1.0.7 并入）；不传 = 无宝牌信息（旧调用逐位不变）。
     """
     c = cfg if cfg is not None else current()
-    prog = _yaku_progress(counts13, seat_wind, round_wind, c)
+    prog = _yaku_progress(counts13, seat_wind, round_wind, c, dora=dora)
     lost = 1.0                                 # 立直，门清必失
     open_ = 0.0
     n_yaku = 0
@@ -2279,7 +2379,8 @@ def han_split(counts13, seat_wind: int = 27, round_wind: int = 27,
 
 
 def lost_han_if_opened(counts13, seat_wind: int = 27, round_wind: int = 27,
-                       cfg: PotentialConfig | None = None) -> float:
+                       cfg: PotentialConfig | None = None,
+                       dora=None) -> float:
     """门清手牌**鸣掉之后会丢几番**。立直 1 番 + 各项按进度折算。
 
     `counts13` 是鸣之前的 13 张（门清口径），`seat_wind` / `round_wind` 是
@@ -2297,18 +2398,21 @@ def lost_han_if_opened(counts13, seat_wind: int = 27, round_wind: int = 27,
     2026-12-09 00:53 从 `act._meld_lost_han` 抽出来（`开发记录.md` 0.9.48）：
     拟合脚本要按门清口径算同一件事，不能复制一份。
     """
-    return han_split(counts13, seat_wind, round_wind, cfg)[0]
+    return han_split(counts13, seat_wind, round_wind, cfg, dora=dora)[0]
 
 
 def open_han_detail(counts13, seat_wind: int = 27, round_wind: int = 27,
-                    cfg: PotentialConfig | None = None) -> tuple[float, int]:
+                    cfg: PotentialConfig | None = None,
+                    dora=None) -> tuple[float, int]:
     """`(副露后还能有几番, 成立的役种个数)`。后者是前者的布尔对照。"""
-    _lost, open_, n_yaku = han_split(counts13, seat_wind, round_wind, cfg)
+    _lost, open_, n_yaku = han_split(counts13, seat_wind, round_wind, cfg,
+                                    dora=dora)
     return open_, n_yaku
 
 
 def open_han_if_opened(counts13, seat_wind: int = 27, round_wind: int = 27,
-                       cfg: PotentialConfig | None = None) -> float:
+                       cfg: PotentialConfig | None = None,
+                       dora=None) -> float:
     """门清手牌**鸣掉之后还剩几番**。和 `lost_han_if_opened` 是同一件事的另一半。
 
     ## 为什么要和 `lost_han` 分开
@@ -2325,7 +2429,7 @@ def open_han_if_opened(counts13, seat_wind: int = 27, round_wind: int = 27,
     番数取副露后的真实值（混一色 2 / 清一色 5 / 纯全带 2），见 `_YAKU_HAN`。
     **不数立直**——立直本来就不是副露能有的役。
     """
-    return han_split(counts13, seat_wind, round_wind, cfg)[1]
+    return han_split(counts13, seat_wind, round_wind, cfg, dora=dora)[1]
 
 
 #: `yaku_parts()` 的 25 个键，**顺序固定**。
@@ -2361,16 +2465,23 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                chanta_dora=None, hand_red_kinds=None) -> dict[str, float]:
     """各役的分项得分。键是中文役名，值是分数。
 
-    `yaku_value` 就是它的求和。**探针要读分项时直接读它**——别再复制一份
-    计算过程，那种副本一定会和主实现漂。
+    `yaku_value` 的总分由 `yaku_total` 从这些分项算：**国士 / 七对子 / 一般型
+    （除此二项外的所有分项之和）三路线取最高**（2026-12-16 互斥），不是简单
+    求和。**探针要读分项时直接读它**——别再复制一份计算过程，那种副本一定会
+    和主实现漂。
 
     `melds` 是结构化副露（`[{"kind": ..., "tiles": [...]}, ...]`），**三暗刻 /
     四暗刻、混全带 / 纯全带要**：碰和暗杠在平铺的 `meld_tiles` 里长得一样，
     分不出来；混全带还要逐组看「这一组带不带幺九」（`_meld_yao_groups` /
     `_chanta_dead`）。副露在手时不传，就只能按纯手牌口径算，混全带会少计。
 
-    `dora` 是**宝牌的种类集合**（`frozenset[int]`，含表宝和赤五），只有混一色 /
-    清一色要：落在主门之外的宝牌是「走这条路要打掉的番」，做混一色的机会成本。
+    `dora` 是**宝牌的种类集合**（`frozenset[int]`，含表宝和赤五）：混一色 /
+    清一色要（落在主门之外的宝牌是「走这条路要打掉的番」，做混一色的机会
+    成本）；自 v1.0.7（2026-12-16）起 7 项无曲线役的线外阻力也要（线外宝牌
+    每张计 `grp_out_dora_cost`，线内宝牌不计）。`_yaku_progress`（供 `han_split` /
+    `lost_han_if_opened` / `open_han_if_opened` 的丢番估算）同样接收并透传
+    `dora`（2026-12-16 v1.0.7 并入；`act.py` 的 `_meld_lost_han` /
+    `_meld_open_han` 已从 `state.dora_markers` 取宝牌种类传入）。
 
     `turn` 是**自己已经摸了几次牌**（`state.turn`），只有混一色 / 清一色要：
     还差 `d` 张要 3.5d 巡，一局 17.5 巡，所以同一个 `d` 在早巡和晚巡价值不同。
@@ -2380,7 +2491,7 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     ×1.2、宝牌是 4~6 ×0.8、同时含 1/9 与宝牌的顺子每组 ×1.25）。
     `hand_red_kinds` 是**手牌区**赤五的种类集合（`state.hand_red_kinds`），只有混全带
     要（手牌有赤 → ×0.8）。注意它和 `dora` 不是一回事：`dora` 含全部指示牌与赤五，
-    混一色 / 清一色用；新算法只认开局那一张表宝。两个新参数不传 = 没有宝牌 / 赤牌
+    混一色 / 清一色与无曲线役线外阻力用；新算法只认开局那一张表宝。两个新参数不传 = 没有宝牌 / 赤牌
     信息，对应倍率不乘（老调用方与测试的行为）。
     """
     c = _jittered(cfg if cfg is not None else current())
@@ -2892,6 +3003,12 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         #: 会让成役态只拿 73%。「79 取 69 与 90 的中点周边」是用户原话。
         _v3 = min(1.0, _triple_sum(counts_all3, DRAGONS, c)
                   / c.shousangen_full_pts)
+        #: v1.0.7（2026-12-16 用户口径）：无曲线役的阻力只数线外结构。
+        #: 小三元线内 = 三元牌三种；其余牌组成的搭子/对子/顺子/刻子/线外宝牌
+        #: 折进度。老路（yaku_grad=False）逐字不变。
+        if c.yaku_grad and _v3 > 0.0:
+            _v3 = min(1.0, _v3 / (1.0 + _out_rival_cost(
+                counts_all3, DRAGONS, dora, c)))
         out["小三元"] = _score_prog("小三元", _v3, c, c.shousangen * _v3)
 
     # ── 一杯口 ──
@@ -3004,8 +3121,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                 #: **2026-12-14 改「组点加和」口径**（用户定）：符合条件的牌
                 #: （幺九 + 字牌）各自按 刻子 20 / 对子 5 / 单张 1 计点、除 85；
                 #: 刻子 + 对子到 4 组再 ×1.8（3 刻 + 1 对就是混老头的听牌态）。
-                #: **干扰只扣成形的中张结构**（面子 / 两面搭子 / 宝牌），不再按
-                #: 中张占比——孤张中张随时能打掉，不该扣。
+                #: **2026-12-16 口径（v1.0.7）**：线内 = 幺九 + 字牌（YAOCHU）；
+                #: 阻力只数线外（中张）牌组成的搭子/对子/顺子/刻子/线外宝牌，
+                #: 中张浮牌不计。
                 _gph, _gh = _grp_points(counts13, YAOCHU, c)
                 if _gh >= c.honroutou_pairs_min:
                     counts_all_h = list(counts13)
@@ -3014,8 +3132,8 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
                     _ph = _gph / c.grp_full_pts
                     if _gh >= c.grp_bonus_groups:
                         _ph *= c.grp_bonus
-                    _ph = min(1.0, _ph / (1.0 + _mid_rival_cost(
-                        counts_all_h, dora, c)))
+                    _ph = min(1.0, _ph / (1.0 + _out_rival_cost(
+                        counts_all_h, YAOCHU, dora, c)))
                     _vh = _drop(_ph, c.yaku_drop_k)
                     out["混老头"] = _score_prog(
                         "混老头", _vh, c, c.honroutou * _vh)
@@ -3032,7 +3150,8 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
     #: **`yaku_grad` 开着时，`mid == 0 and n_z == 0` 那道硬门禁换成可逆阻力。**
     #: 两者都是**和牌时**的条件：做牌途中手里有中张、有字牌都正常，它们只是还没
     #: 被打掉。硬切会把最常见的形态判成 0（用户 18:0x：「结构性门禁是和牌的门禁，
-    #: 不一定是做牌的门禁」）。字牌按形态分级（`_honor_cost`），中张按占比。
+    #: 不一定是做牌的门禁」）。v1.0.7 起阻力统一由 `_out_rival_cost` 给：只数
+    #: 线外（中张 + 字牌）的搭子/对子/顺子/刻子/线外宝牌，浮牌不计。
     if c.chinroutou and need > 0:
         n_all_c = len(tiles)
         counts_all_c = list(counts13)
@@ -3041,15 +3160,17 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         if c.yaku_grad:
             #: **2026-12-14 改「组点加和」口径**（用户定）：111 / 999 按
             #: 刻子 20 / 对子 5 / 单张 1 计点、除 85，刻 + 对到 4 组再 ×1.8。
-            #: 干扰扣「成形的中张结构」+ 字牌阻力（清老头要求一张字牌都没有，
-            #: 字牌按形态分级仍由 `_honor_cost` 承担）。
+            #: **2026-12-16 口径（v1.0.7）**：线内 = 数牌幺九 6 种；阻力只数
+            #: 线外（中张 + 字牌）的搭子/对子/顺子/刻子/线外宝牌。字牌孤张
+            #: 不再扣（与清一色 `pairs_only=True` 同理）；字牌对子/刻子按线外
+            #: 对子/刻子计。
             _gpc, _gc = _grp_points(counts13, _YAOCHU_NUM, c)
             if _gc >= c.honroutou_pairs_min:
                 _pc = _gpc / c.grp_full_pts
                 if _gc >= c.grp_bonus_groups:
                     _pc *= c.grp_bonus
-                _pc = min(1.0, _pc / (1.0 + _mid_rival_cost(
-                    counts_all_c, dora, c) + 0.5 * _honor_cost(counts_all_c)))
+                _pc = min(1.0, _pc / (1.0 + _out_rival_cost(
+                    counts_all_c, _YAOCHU_NUM, dora, c)))
                 _vc = _drop(_pc, c.yaku_drop_k)
                 out["清老头"] = _score_prog(
                     "清老头", _vc, c, c.chinroutou * _vc)
@@ -3076,14 +3197,15 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         if c.yaku_grad:
             #: **2026-12-14 改「组点加和」口径**（用户定）：字牌按
             #: 刻子 20 / 对子 5 / 单张 1 计点、除 85，刻 + 对到 4 组再 ×1.8。
-            #: 干扰扣「成形的中张结构」；数牌占比那道已经去掉（用户：不要占比惩罚）。
+            #: **2026-12-16 口径（v1.0.7）**：线内 = 字牌 7 种；阻力只数线外
+            #: （全部数牌）的搭子/对子/顺子/刻子/线外宝牌，数牌浮牌不计。
             _gpt, _gt = _grp_points(counts13, range(_Z, _Z + 7), c)
             if _gt >= c.honroutou_pairs_min:
                 _pt = _gpt / c.grp_full_pts
                 if _gt >= c.grp_bonus_groups:
                     _pt *= c.grp_bonus
-                _pt = min(1.0, _pt / (1.0 + _mid_rival_cost(
-                    counts_all_t, dora, c)))
+                _pt = min(1.0, _pt / (1.0 + _out_rival_cost(
+                    counts_all_t, range(_Z, _Z + 7), dora, c)))
                 _vt = _drop(_pt, c.yaku_drop_k)
                 out["字一色"] = _score_prog(
                     "字一色", _vt, c, c.tsuuiisou * _vt)
@@ -3111,7 +3233,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
             #: **2026-12-14 改「组点加和」口径**（用户定，绿一色特殊）：
             #: 234s 是**顺子**，先按每组 `ryuuiisou_run_pts`（= 刻子同权 20）
             #: 挑出来，剩下的牌再按 刻子 20 / 对子 5 / 单张 1 计点、除 85。
-            #: 干扰扣「成形的中张结构」；非绿占比那道已经去掉。
+            #: **2026-12-16 口径（v1.0.7）**：线内 = 绿牌 6 种（`_GREEN`）；
+            #: 阻力只数线外（非绿）牌的搭子/对子/顺子/刻子/线外宝牌。绿牌
+            #: 本身组成的结构是进度分子，不再被「中张」误伤（旧版不扣阻力）。
             _rest = list(counts13)
             _runs = 0
             while _rest[18 + 1] and _rest[18 + 2] and _rest[18 + 3]:
@@ -3122,11 +3246,9 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
             _gpr, _grm = _grp_points(_rest, _GREEN, c, _runs)
             if _grm >= c.grp_bonus_groups:
                 _gpr *= c.grp_bonus
-            #: **绿一色不扣中张阻力**：它的有效牌（234s / 666s / 888s）本来就
-            #: 全在 2~8 区间，扣「中张面子」等于扣它自己的牌型——实测 234s×2 +
-            #: 666s + 88s 会被压到 0.15 分（满分 12）。这条和四色役共用口径的
-            #: 唯一例外，用户 2026-12-14 单独给了顺子 20 的计法，这里跟着特殊。
             _pr = min(1.0, _gpr / c.grp_full_pts)
+            _pr = min(1.0, _pr / (1.0 + _out_rival_cost(
+                counts_all_r, _GREEN, dora, c)))
             _vr = _drop(_pr, c.yaku_drop_k)
             out["绿一色"] = _score_prog(
                 "绿一色", _vr, c, c.ryuuiisou * _vr)
@@ -3148,12 +3270,20 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         #: 进度加和」——同一个 rank 的三门各自按 刻子 30 / 对子 6 / 单张 1 计点，
         #: 加和除 90，取点值最高的那个 rank（「取最好 rank」的老规矩不变）。
         _best_k = 0.0
+        _best_rank = 0
         for r in range(9):
-            _best_k = max(
-                _best_k, _triple_sum(combined_k, (r, 9 + r, 18 + r), c))
+            _k = _triple_sum(combined_k, (r, 9 + r, 18 + r), c)
+            if _k > _best_k:
+                _best_k, _best_rank = _k, r
         _pc = min(1.0, _best_k / c.sanshoku_doukou_full_pts)
         #: **2026-12-14 起档位合并成一条加和**（30/6/1 除 90），不再有「只压
         #: 最远那一档」的 `_drop`——那套是离散三档时代的补丁，加和口径下没有档了。
+        #: v1.0.7（2026-12-16 用户口径）：线内 = 所选 rank 的三门牌
+        #: （r / 9+r / 18+r），其余牌组成的结构按 `_out_rival_cost` 折进度。
+        if c.yaku_grad and _best_k > 0.0:
+            _pc = min(1.0, _pc / (1.0 + _out_rival_cost(
+                combined_k, (_best_rank, 9 + _best_rank, 18 + _best_rank),
+                dora, c)))
         out["三色同刻"] = _score_prog(
             "三色同刻", _pc, c, c.sanshoku_doukou * _pc)
 
@@ -3321,6 +3451,11 @@ def yaku_parts(counts13, meld_tiles=(), n_melds: int = 0,
         if _pws > 0.0 and all(
                 counts_ws[t] >= 2 for t in range(_Z, _Z + 4)):
             _pws = min(1.0, _pws * c.shousuushii_daisuushii_bonus)
+        #: v1.0.7（2026-12-16 用户口径）：线内 = 四种风牌；其余牌组成的结构
+        #: 与线外宝牌按 `_out_rival_cost` 折进度（老路逐字不变）。
+        if c.yaku_grad and _pws > 0.0:
+            _pws = min(1.0, _pws / (1.0 + _out_rival_cost(
+                counts_ws, range(_Z, _Z + 4), dora, c)))
         out["小四喜"] = _score_prog("小四喜", _pws, c, c.shousuushii * _pws)
 
     return out

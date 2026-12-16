@@ -505,7 +505,7 @@ def report(res: list[dict]) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=4000)
-    ap.add_argument("--workers", type=int, default=16)
+    ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--dump", type=str, default="")
     args = ap.parse_args()
 

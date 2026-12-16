@@ -56,7 +56,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--n', type=int, default=1000)
     ap.add_argument('--out', default='牌谱/自对抗-all-1000')
-    ap.add_argument('--workers', type=int, default=16)
+    ap.add_argument('--workers', type=int, default=12)
     ap.add_argument('--seed', type=int, default=None,
                     help='只跑这一个种子（调试用）')
     a = ap.parse_args()

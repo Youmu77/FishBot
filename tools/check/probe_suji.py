@@ -50,7 +50,7 @@ def work(seed: int) -> list[tuple[int, int, int]]:
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 30
     rows: list[tuple[int, int, int]] = []
-    with cf.ProcessPoolExecutor(max_workers=min(16, os.cpu_count() or 1)) as ex:
+    with cf.ProcessPoolExecutor(max_workers=min(12, os.cpu_count() or 1)) as ex:
         for part in ex.map(work, [9900 + i for i in range(n)]):
             rows.extend(part)
 

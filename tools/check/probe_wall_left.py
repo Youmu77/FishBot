@@ -49,8 +49,8 @@ def work(seed: int) -> list[tuple[int, int, int]]:
             #
             # 不用再补岭上摸牌张数：开杠时岭上牌从 wall 末尾抽走、
             # 原本的海底牌挪进王牌补位，两件事都体现在 `len(wall)` 上，
-            # 净效果就是可摸牌山少一张——和 `feat.wall_left` 里的 `− n_kan`
-            # 说的是同一件事。
+            # 净效果就是可摸牌山少一张；`feat.wall_left`（`70 − n_tsumo`）
+            # 因为岭上摸牌也是一个 `tsumo` 事件而同样少一张，两者一致。
             theirs = live["wall"] - 14
             out.append((wall_left(self.state), theirs, live.get("rinshan", 0)))
         return orig_act(self, legal, obs)
@@ -66,7 +66,7 @@ def work(seed: int) -> list[tuple[int, int, int]]:
 
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     print(f"{n} 场，{workers} 个进程……")
     rows: list[tuple[int, int, int]] = []
     with cf.ProcessPoolExecutor(max_workers=workers) as ex:

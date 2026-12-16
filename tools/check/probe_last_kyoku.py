@@ -62,7 +62,7 @@ def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200
     tier = sys.argv[2] if len(sys.argv) > 2 else "all"
     seeds = [10800 + 100 * i for i in range(n)]
-    with ProcessPoolExecutor(max_workers=16) as ex:
+    with ProcessPoolExecutor(max_workers=12) as ex:
         rows_all = list(ex.map(_one, seeds, [tier] * n))
 
     flat = [r for rows in rows_all for r in rows]

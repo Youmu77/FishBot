@@ -100,7 +100,7 @@ def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 120
     no_risk = "no-risk" in sys.argv
     seeds = seed_list(n)
-    workers = min(16, n, os.cpu_count() or 1)
+    workers = min(12, n, os.cpu_count() or 1)
     print(f"{n} 场，{workers} 进程，seed {seeds[0]}~{seeds[-1]}"
           + ("，**kakan_risk_pts 置 0**" if no_risk else "") + "\n")
 

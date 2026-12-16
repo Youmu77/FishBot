@@ -118,12 +118,15 @@ class GameState:
         self.melds: list[list[dict]] = [[] for _ in range(4)]
         self.riichi: list[bool] = [False] * 4
         self.riichi_pending = False
+        #: 各家「一发」是否仍有效（2026-12-16 完整窗口，用户口径）：该家的
+        #: 立直宣言牌打出时置 True；**该家下一次摸牌**或**任何吃碰杠**发生时
+        #: 清 False。「破一发」加分吃这个，不再只认宣言牌那一张。
+        self.ippatsu_live: list[bool] = [False] * 4
         #: 刚打出的那张**是不是某家的立直宣言牌**（`reach` 之后该家的第一张打牌）。
         #:
-        #: `riichi[s]` 是个布尔，只能回答「这家人立直了没有」，回答不了「这一张
-        #: 是不是宣言牌」——而破一发（`ippatsu_break_bonus`）只对那一张成立。
-        #: `_reach_declared` 是「收到 reach 还没见到那张打牌」的中间态，只在两个
-        #: 事件之间活着。下一次任意打牌就把 `riichi_decl_actor` 清掉。
+        #: 仍保留它给探针 / 旧测试用（「这一张是不是他的宣言牌」）。一发窗口
+        #: 本身改由 `ippatsu_live` 记：`_reach_declared` 是「收到 reach 还没见到
+        #: 那张打牌」的中间态，下一次任意打牌就把 `riichi_decl_actor` 清掉。
         self.riichi_decl_actor: int | None = None
         self._reach_declared: int | None = None
         # 立直宣言时就要定下打哪张。立直是唯一一个要回两次的决策点：
@@ -300,6 +303,7 @@ class GameState:
         self.melds = [[] for _ in range(4)]
         self.riichi = [False] * 4
         self.riichi_pending = False
+        self.ippatsu_live = [False] * 4
         self.riichi_decl_actor = None
         self._reach_declared = None
         self.riichi_tile = None
@@ -315,6 +319,10 @@ class GameState:
         self.kyoku_over = False
 
     def _on_tsumo(self, ev: dict) -> None:
+        #: 一发窗口到该立直家的**下一次摸牌**为止（2026-12-16）：别家摸牌不清。
+        who = ev["actor"]
+        if self.ippatsu_live[who]:
+            self.ippatsu_live[who] = False
         #: 四家都数——牌山少几张跟谁摸的无关。
         self.n_tsumo += 1
         raw = ev["pai"]
@@ -366,6 +374,8 @@ class GameState:
         if self._reach_declared == actor:
             self.riichi_decl_actor = actor
             self._reach_declared = None
+            #: 立直宣言牌落下即进入一发窗口（完整窗口，不止这一张）。
+            self.ippatsu_live[actor] = True
         self.river[actor].append(tile)
         # 打过的牌**按座位**另记一份，被吃碰杠拿走也不删。
         #
@@ -434,6 +444,8 @@ class GameState:
         加杠和暗杠不走这条：那两种用的都是自己手里的牌，纯挪动，my_red 不动。
         """
         actor = ev["actor"]
+        #: 任何吃 / 碰 / 大明杠都破掉所有家的一发（2026-12-16）。
+        self.ippatsu_live = [False] * 4
         tile = to_id(ev["pai"])
         self._take_from_river(ev["target"], tile)
         consumed = [to_id(x) for x in ev["consumed"]]
@@ -464,6 +476,8 @@ class GameState:
             self._trim_hand_red()
 
     def _on_ankan(self, ev: dict) -> None:
+        #: 暗杠同样破一发（2026-12-16）。
+        self.ippatsu_live = [False] * 4
         tiles = [to_id(x) for x in ev["consumed"]]
         n_red = sum(1 for x in ev["consumed"] if is_red(x))
         self.melds[ev["actor"]].append({"tiles": tiles, "open": False,
@@ -485,6 +499,8 @@ class GameState:
         换来的直接好处。
         """
         actor = ev["actor"]
+        #: 加杠同样破一发（2026-12-16）。
+        self.ippatsu_live = [False] * 4
         tile = to_id(ev["pai"])
         red = is_red(ev["pai"])
         for m in self.melds[actor]:

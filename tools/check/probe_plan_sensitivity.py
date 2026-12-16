@@ -496,7 +496,7 @@ def _phi(rows, fa, fb) -> float:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=20000)
-    ap.add_argument("--workers", type=int, default=16)
+    ap.add_argument("--workers", type=int, default=12)
     args = ap.parse_args()
 
     files = sorted(CORPUS.glob("*.mjlog"))[:args.n]

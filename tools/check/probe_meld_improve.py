@@ -171,7 +171,7 @@ def main() -> int:
     bysh: Counter = Counter()
     imp_sh: Counter = Counter()
     adv_sh: Counter = Counter()
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     with cf.ProcessPoolExecutor(max_workers=workers) as ex:
         for c, i, r, b, im, ad in ex.map(_worker, [str(p) for p in files],
                                           chunksize=8):

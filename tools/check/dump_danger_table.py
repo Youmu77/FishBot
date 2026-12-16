@@ -14,11 +14,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from mjbot.danger import (CAP, CURVES, HALF5, HALF_IN, HALF_OUT, HONOR,
-                          NO_SUJI, ONE_SUJI, TURN_WEIGHT, danger_of,
+                          NORM, NO_SUJI, ONE_SUJI, TURN_WEIGHT, danger_of,
                           honor_danger, raw)
 from mjbot.rule import KIND_NAMES
 
 COLS = (0, 3, 6, 9, 12, 15, 18, 20)
+
+_STATE_NAMES = {NO_SUJI: "无筋", ONE_SUJI: "一筋", HALF_OUT: "半筋外",
+                HALF_IN: "半筋内", HALF5: "半筋5"}
 
 
 def _row(label, cells):
@@ -35,7 +38,7 @@ def main() -> int:
         "`CURVES` / `HONOR` 后重跑，表跟着变。")
     add("")
     add("**表里是原始值**（实测放铳率 × 10，1.28 ↔ 12.8%）。")
-    add(f"归一化值 = min({CAP:g}, 原始值 ÷ 1.28)。")
+    add(f"归一化值 = min({CAP:g}, 原始值 ÷ 1.28)。例外：字牌 m=4 一律暂记为 0（只点国士；见下）。")
     add("")
     add("## 数字牌：`z` 曲线")
     add("")
@@ -68,7 +71,7 @@ def main() -> int:
                  ("六", "内侧通过（3-6）", 6, HALF_IN),
                  ("五", "半筋（2-5/5-8 合并）", 5, HALF5))
     for nm, label, k, st in half_rows:
-        add(_row(nm + " " + label, [f"{raw(k, st, z):.2f}" for z in COLS]))
+        add(_row(nm, [label] + [f"{raw(k, st, z):.2f}" for z in COLS]))
     add("")
     add("4/6 外侧通过（别人打过 1 / 9）比内侧通过更危险——全量 4 外 9.46% vs 内 8.31%、")
     add("6 外 9.45% vs 内 8.58%。5 两侧全量 9.07% vs 9.13%，无差，合成 HALF5。")
@@ -85,7 +88,12 @@ def main() -> int:
         cells = [f"{HONOR.get((k, m, n), 0.0):g}" for m in range(1, 5) for n in range(1, m + 1)]
         add(_row(KIND_NAMES[k], cells))
     add("")
-    add("m=4 的格实测就是 0（全见，别人手里不可能再有）。m 越多越安全；")
+    m4_nz = "、".join(f"{KIND_NAMES[k]} m4n{n}={v:g}"
+                     for (k, m, n), v in sorted(HONOR.items())
+                     if m == 4 and v)
+    add("m=4 的格一律暂记为 0（只点国士；待读牌模块设计完成后调整，见 `待办事项.md`）；"
+        f"原始值表照实测保留（仅{m4_nz or '无'} 非零），`honor_danger` 对 m=4 一律返回 0。"
+        "m 越多越安全；")
     add("同一 m 下 n 越大越危险（m=2：n=1 2.19% → n=2 4.81%）。")
     add("")
 
@@ -116,8 +124,15 @@ def main() -> int:
                           ("三元 m4n1", 15, 4, 1)):
         add(f"| {label} | {honor_danger(k, m, n):.2f} |")
     add("")
+    pts = [(v, k, st, z) for (k, st), cv in CURVES.items() for z, v in cv]
+    top_v, top_k, top_st, top_z = max(pts)
+    un_v, un_k, un_st, un_z = max(p for p in pts if p[0] / NORM < CAP)
     add("**CAP = 2.0 沿用旧 cap**：≥25.6% 的格全部按 2.0（扣分上限 2.0×1.773=3.55）。")
-    add("未封顶的最高格是 4 无筋 z=20（31.1% → 2.43）；被切掉的尾巴很少（候选的 ~0.1%）。")
+    add(f"原始值最高是{KIND_NAMES[top_k]}{_STATE_NAMES[top_st]} z={top_z:g} = {top_v:g}"
+        f"（{top_v * 10:.1f}%，归一化 {top_v / NORM:.2f} → CAP {CAP:.1f} 封顶）；"
+        f"未封顶最高格是{KIND_NAMES[un_k]}{_STATE_NAMES[un_st]} z={un_z:g} = {un_v:g}"
+        f"（{un_v * 10:.1f}% → {un_v / NORM:.2f}）。"
+        "被切掉的尾巴很少（候选的 ~0.1%）。")
     add("")
     add("## 六、这张表**没有**包含的")
     add("")

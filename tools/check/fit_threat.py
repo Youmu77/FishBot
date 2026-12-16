@@ -204,7 +204,7 @@ def main() -> int:
         raise SystemExit(f"{CORPUS} 里没有 .mjlog")
     if n:
         files = files[:n]
-    workers = min(16, len(files))
+    workers = min(12, len(files))
     print(f"{len(files)} 份牌谱，{workers} 进程\n")
 
     tot: Counter = Counter()

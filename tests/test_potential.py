@@ -16,14 +16,20 @@
 """
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mjbot.potential import (PotentialConfig, _chanta_dead, _chanta_new_dead,  # noqa: E402
+from mjbot.potential import (PotentialConfig, _WHOLE_HAND_YAKU, _YAKU_HAN,  # noqa: E402
+                            _chanta_dead, _chanta_new_dead,
                             _chanta_new_total, _honor_cost,
+                            _out_rival_cost, _GREEN, _yaku_progress,
+                            open_han_detail,
                             _time_ok, _yao_groups, dora_types, han_split,
-                            lost_han_if_opened, open_han_if_opened, yaku_parts)
+                            lost_han_if_opened, open_han_if_opened,
+                            open_yaku_progress, _whole_yaku_blocked,
+                            yaku_parts, yaku_total, yaku_value)
 from mjbot.tiles import counts_of, to_id                  # noqa: E402
 
 ok = 0
@@ -1041,12 +1047,12 @@ def main() -> int:
          12.0, 1e-9)
     check("老路径：带字牌 → 清老头 0（门禁版）", parts(S_CR_Z)["清老头"], 0.0)
     _crz = parts(S_CR_Z, yaku_grad=True)["清老头"]
-    check("grad：带 1 张字牌被压但不归零", _crz > 0.0, True)
-    #: 1 张孤张字牌 → `_honor_cost = 1.0` → `0.61 / 1.5`，再平方。
-    #: `S_CR_Z`：1s 1s 是对子、E 不在 `_YAOCHU_NUM` → 55 点，5 组 → 99/85；
-    #: 再除 `1 + 0.5 × _honor_cost(E 孤张)` = 1.5。
-    near("  精确值 12 × (99/85/1.5)²", _crz,
-         12.0 * ((55 * 1.8 / 85) / 1.5) ** 2, 1e-9)
+    check("grad：带 1 张孤张字牌为正分", _crz > 0.0, True)
+    #: **2026-12-16 v1.0.7**：清老头线内 = 数牌幺九；E 是线外字牌孤张（浮牌），
+    #: 不再像旧口径那样除以 `1 + 0.5×_honor_cost(E 孤张)`。`S_CR_Z`：2 刻 3 对 +
+    #: 1 张 9s = 55 点，5 组 → ×1.8 = 99/85，夹到 1.0，平方仍是 1 → 12.0。
+    near("  v1.0.7 精确值 12 × clamp(99/85)² = 12（浮牌不计阻力）", _crz,
+         12.0, 1e-9)
 
     S_TSU = "E E E S S S W W W N N P P"                      # 字一色：全字牌
     S_TSU_N = "E E S S W W N N P P 5m 5p 7p"                 # 5 组 + 3 张数牌
@@ -1058,9 +1064,10 @@ def main() -> int:
     check("老路径：带数牌 → 字一色 0（门禁版）", parts(S_TSU_N)["字一色"], 0.0)
     _tn = parts(S_TSU_N, yaku_grad=True)["字一色"]
     check("grad：带 3 张数牌被压但不归零", _tn > 0.0, True)
-    #: 5 对 = 25 点，5 组 → 45/85；3 张数牌都是孤张，不扣中张阻力。
-    near("  精确值 12 × (25×1.8/85)²", _tn,
-         12.0 * ((5 * 5) * 1.8 / 85) ** 2, 1e-9)
+    #: **2026-12-16 v1.0.7**：字一色线内 = 字牌；线外 5m、5p、7p 中 5m 是浮牌、
+    #: 5p7p 是嵌张（搭子只计两面 → 不计）→ cost = 0，仍按 45/85 平方。
+    near("  v1.0.7 精确值 12 × (25×1.8/85)²（浮牌/嵌张不计）", _tn,
+         12.0 * ((25 * 1.8 / 85)) ** 2, 1e-9)
     #: **字一色的手牌必然满足混老头**，两条路叠加（同清老头 ↔ 混老头）。
     check("  同一手同时拿到混老头（全字牌 ⊂ 全幺九字牌）",
           parts(S_TSU, yaku_grad=True)["混老头"] > 0.0, True)
@@ -1093,9 +1100,10 @@ def main() -> int:
     S_SD3 = "2m 2m 2m 2p 2p 2p 2s 2s 2s 1m 5m 9m E"
     S_SD1 = "2m 2m 2m 2p 2p 2s 2s 1m 5m 9m 1p 5p 7s"
     near("两门同刻 = 60/90", parts(S_SD2)["三色同刻"], 3.0 * 60 / 90, 1e-9)
-    #: **两门齐那一档不动**——它离成役只差一门，压它等于改档位语义。
-    near("grad：两门同刻仍是 60/90（档位不再由 `_drop` 压）",
-         parts(S_SD2, yaku_grad=True)["三色同刻"], 3.0 * 60 / 90, 1e-9)
+    #: **2026-12-16 v1.0.7**：grad 下套线外阻力。最佳 rank=2 → 线内 {2m,2p,2s}；
+    #: 线外 3m5m 是嵌张——搭子只计两面 → 不计 → cost 0 → 仍 60/90×3 = 2.0。
+    near("v1.0.7 grad：两门同刻 60/90（线外 3m5m 嵌张不计）→ 2.0",
+         parts(S_SD2, yaku_grad=True)["三色同刻"], 2.0, 1e-9)
     near("grad：三门齐拿满分 3.0",
          parts(S_SD3, yaku_grad=True)["三色同刻"], 3.0, 1e-9)
     #: **只压最远那一档**（一门刻子 + 另两门各一对）。
@@ -1446,9 +1454,412 @@ def main() -> int:
     check("默认 yaku_pref_scale = 0.35（0.10.6 基线）",
           PotentialConfig().yaku_pref_scale, 0.35)
     #: 2026-12-15 九莲宝灯入表：+13 番 × 0.7 × 38.372 × 1.4 × 0.35 = +171.10。
-    check("默认新表满分合计 = 2,291.46（含九莲；6,547.02 × 0.35）",
+    #: 2026-12-16 v1.0.5 纯全带独立偏好 1.0→1.2：纯全满值 32.2325→38.6790，
+    #: 合计 2,291.46→2,297.91。
+    check("默认新表满分合计 = 2,297.91（含九莲；纯全带偏好 1.2 后）",
           round(sum(_pot._full_value(k, _current) for k in _pot._PROB_HAN), 2),
-          2291.46)
+          2297.91)
+
+    # ── 2026-12-16：yaku_value / open_yaku_progress 补传宝牌 / 赤五 + 混全带回退 ──
+    print("\n【2026-12-16：混全带 / 纯全带传参与回退】")
+    _pc = PotentialConfig()            # 生产默认分值（yaku_grad / yaku_pph 默认）
+    _pc0 = replace(_pc, yaku_pph=0.0)  # open_yaku_progress 内部把 yaku_pph 钉成 0
+    _EE = to_id("E")
+
+    def _old_open_progress(counts, parts):
+        """旧口径的 `open_yaku_progress`：`taken_by` 一律跳过（回退前行为）。"""
+        _best = 0.0
+        for _name, _field, _m, _open_han, _taken in _YAKU_HAN:
+            if _open_han <= 0 or _taken is not None:
+                continue
+            if _name in _WHOLE_HAND_YAKU and _whole_yaku_blocked(
+                    _name, counts, (), []):
+                continue
+            _const = getattr(_pc, _field)
+            if _const <= 0:
+                continue
+            _best = max(_best, min(1.0, max(
+                0.0, parts.get(_name, 0.0) / _const)))
+        return _best
+
+    #: 宝牌 / 赤五透传：手牌用上面宝牌段的 `_T`（123m/789m/123p/789s + 5p）。
+    _ck_T = counts_of([to_id(x) for x in _T.split()])
+    _v_base = yaku_value(_ck_T, (), 0, _EE, _EE, cfg=_pc)
+    _v_d9 = yaku_value(_ck_T, (), 0, _EE, _EE, cfg=_pc,
+                       chanta_dora=to_id("9m"))
+    _v_d5 = yaku_value(_ck_T, (), 0, _EE, _EE, cfg=_pc,
+                       chanta_dora=to_id("5p"))
+    _v_red = yaku_value(_ck_T, (), 0, _EE, _EE, cfg=_pc,
+                        hand_red_kinds={to_id("5p")})
+    _sum_d9 = yaku_total(yaku_parts(_ck_T, (), 0, _EE, _EE, cfg=_pc,
+                                    chanta_dora=to_id("9m")))
+    _sum_d5 = yaku_total(yaku_parts(_ck_T, (), 0, _EE, _EE, cfg=_pc,
+                                    chanta_dora=to_id("5p")))
+    _sum_red = yaku_total(yaku_parts(_ck_T, (), 0, _EE, _EE, cfg=_pc,
+                                     hand_red_kinds={to_id("5p")}))
+    check("yaku_value 与 yaku_parts 同样传宝牌 / 赤五：总分口径逐位一致",
+          [_v_d9 == _sum_d9, _v_d5 == _sum_d5, _v_red == _sum_red],
+          [True, True, True])
+    #: 2026-12-16 v1.0.5 曲线重标后这四个端到端分值随之变化（旧值 9.970673 /
+    #: 66.038837 / 7.670997 作废）；v1.0.7 无曲线役线外阻力上线后，总分里
+    #: `三色同刻`（2.089→0.298，线外 789m/789s/23m/23p）与 `绿一色`
+    #: （0.0338→0.00069，线外结构）变小，四个总分再变（旧值 27.534796 /
+    #: 72.485333 / 12.207964 作废）；搭子只计两面定稿后绿一色由 0.000529→
+    #: 0.000690（三色同刻仍 0.298），四个总分定稿为 25.710962 / 70.661499 /
+    #: 10.384130；传参口径与相对方向不变。
+    near("  不传时 = 25.710962（默认 yaku_pph 口径，v1.0.5 曲线 + v1.0.7 线外阻力·只两面）",
+         _v_base, 25.710962, 1e-6)
+    near("  chanta_dora=9m：幺九 ×1.2 且 789m 含宝 ×1.25 → 70.661499",
+         _v_d9, 70.661499, 1e-6)
+    near("  chanta_dora=5p（4~6 宝 ×0.8）→ 10.384130", _v_d5, 10.384130, 1e-6)
+    near("  hand_red_kinds={5p}（赤五 ×0.8）→ 10.384130", _v_red, 10.384130, 1e-6)
+    check("  传了与不传不同，且方向正确：9m 变大、5p/赤五变小",
+          [_v_d9 > _v_base, _v_d5 < _v_base, _v_red < _v_base],
+          [True, True, True])
+
+    #: 带字牌 S（客风）的混全带手牌：123m×2 + 789p×2 + S。
+    #: 纯全带被字牌阻断、混老头被 2m 阻断 → 两个接管项全阻断，回退到混全带。
+    _MIXS = "1m 1m 2m 2m 3m 3m 7p 7p 8p 8p 9p 9p S"
+    _ck_mix = counts_of([to_id(x) for x in _MIXS.split()])
+    check("回退样例阻断状态：混全带未阻断，纯全带 / 混老头均被阻断",
+          [_whole_yaku_blocked(n, _ck_mix, (), [])
+           for n in ("混全带", "纯全带", "混老头")], [False, True, True])
+    _p_mix = yaku_parts(_ck_mix, (), 0, _EE, _EE, cfg=_pc0)
+    _chanta_path = min(1.0, max(0.0, _p_mix["混全带"] / _pc.chanta))
+    _old_mix = _old_open_progress(_ck_mix, _p_mix)
+    _new_mix = open_yaku_progress(_ck_mix, seat_wind=_EE, round_wind=_EE,
+                                  cfg=_pc)
+    check("回退：旧路径最大值 = 0.376591（对对和；混全带被跳过时低于 0.64）",
+          [round(_old_mix, 6), _old_mix < _chanta_path], [0.376591, True])
+    near("回退：新值 = 混全带 parts / const 路径值", _new_mix, _chanta_path, 1e-12)
+    near("  且 = 0.64（生产默认）", _new_mix, 0.64, 1e-9)
+    check("  新值 > 0 且严格大于旧路径最大值（回退确实改变了结果）",
+          [_new_mix > 0.0, _new_mix > _old_mix], [True, True])
+
+    _new_mix_d9p = open_yaku_progress(_ck_mix, seat_wind=_EE, round_wind=_EE,
+                                      cfg=_pc, chanta_dora=to_id("9p"))
+    _new_mix_red = open_yaku_progress(_ck_mix, seat_wind=_EE, round_wind=_EE,
+                                      cfg=_pc, hand_red_kinds={to_id("5p")})
+    _p_mix_d9p = yaku_parts(_ck_mix, (), 0, _EE, _EE, cfg=_pc0,
+                            chanta_dora=to_id("9p"))
+    _p_mix_red = yaku_parts(_ck_mix, (), 0, _EE, _EE, cfg=_pc0,
+                            hand_red_kinds={to_id("5p")})
+    near("open_yaku_progress：chanta_dora=9p → 混全带路径值 1.0（幺九宝 ×1.2 + 789p ×1.25×2）",
+         _new_mix_d9p, 1.0, 1e-9)
+    near("  = yaku_parts(...).混全带 / const 同口径", _new_mix_d9p,
+         min(1.0, max(0.0, _p_mix_d9p["混全带"] / _pc.chanta)), 1e-12)
+    near("open_yaku_progress：hand_red_kinds={5p} → ×0.8 → 0.4096",
+         _new_mix_red, 0.4096, 1e-9)
+    near("  = yaku_parts(...).混全带 / const 同口径", _new_mix_red,
+         min(1.0, max(0.0, _p_mix_red["混全带"] / _pc.chanta)), 1e-12)
+    check("  chanta_dora 9p 拉高、赤五 5p 压低（都与不传 0.64 不同）",
+          [_new_mix_d9p > _new_mix, _new_mix_red < _new_mix], [True, True])
+
+    #: 纯全带可走（无字牌）：混全带仍被 `纯全带` 接管跳过，结果 = 旧路径。
+    _PURE = "1m 2m 3m 7m 8m 9m 1p 2p 3p 1s 2s 3s"
+    _ck_pure = counts_of([to_id(x) for x in _PURE.split()])
+    check("纯全带样例阻断状态：混全带未阻断、纯全带未阻断（无字牌）",
+          [_whole_yaku_blocked(n, _ck_pure, (), [])
+           for n in ("混全带", "纯全带")], [False, False])
+    _p_pure = yaku_parts(_ck_pure, (), 0, _EE, _EE, cfg=_pc0)
+    _old_pure = _old_open_progress(_ck_pure, _p_pure)
+    _new_pure = open_yaku_progress(_ck_pure, seat_wind=_EE, round_wind=_EE,
+                                   cfg=_pc)
+    check("纯全带未阻断 → 混全带仍被接管跳过：新值 = 旧路径最大值",
+          _new_pure == _old_pure, True)
+    near("  旧路径最大值 ≈ 1.0（三色顶满，浮点 0.9999999999999999）",
+         _new_pure, 1.0, 1e-9)
+
+    #: 混老头可走（纯全带被字牌阻断、混老头未阻断）：混全带仍被 `混老头` 接管跳过。
+    _ck_hr = counts_of([to_id(x) for x in S_HR_FULL.split()])
+    check("混老头样例阻断状态：纯全带被字牌阻断、混老头未阻断",
+          [_whole_yaku_blocked(n, _ck_hr, (), [])
+           for n in ("纯全带", "混老头")], [True, False])
+    _p_hr = yaku_parts(_ck_hr, (), 0, _EE, _EE, cfg=_pc0)
+    _old_hr = _old_open_progress(_ck_hr, _p_hr)
+    _new_hr = open_yaku_progress(_ck_hr, seat_wind=_EE, round_wind=_EE,
+                                 cfg=_pc)
+    check("仅纯全带被阻断、混老头仍通 → 混全带仍被接管跳过：新值 = 旧路径最大值",
+          [_new_hr == _old_hr, _new_hr == 1.0], [True, True])
+
+    #: 其它被接管役行为不变：混一色 → 清一色（有字牌、清一色被阻断）仍跳过混一色。
+    _HONITSU = "1m 1m 1m 2m 3m 4m 5m 6m 7m 8m 9m 9m E"
+    _ck_hon = counts_of([to_id(x) for x in _HONITSU.split()])
+    _p_hon = yaku_parts(_ck_hon, (), 0, _EE, _EE, cfg=_pc0)
+    _old_hon = _old_open_progress(_ck_hon, _p_hon)
+    _new_hon = open_yaku_progress(_ck_hon, seat_wind=_EE, round_wind=_EE,
+                                  cfg=_pc)
+    check("混一色被清一色接管（清一色被字牌阻断）仍跳过混一色：新值 = 旧值",
+          _new_hon, _old_hon)
+
+    # ── 2026-12-16 v1.0.5：混全 / 纯全进度曲线形状 + 纯全独立偏好 ──
+    print("\n【2026-12-16 v1.0.5：混全 / 纯全进度曲线 + 纯全独立偏好】")
+    _c105 = PotentialConfig()
+    _fmm = _pot._full_value("混全带", _c105)
+    _fpp = _pot._full_value("纯全带", _c105)
+    _x85 = (8.5 / 12.0) ** 2
+    _b85 = _c105.chanta * _x85
+    near("混全带 raw 8.5 → 满值 18.0%",
+         _pot._score("混全带", _b85, _c105) / _fmm, 0.18, 1e-4)
+    near("纯全带 raw 8.5 → 满值 18.0%",
+         _pot._score("纯全带", _b85 * _c105.junchan_extra / _c105.chanta,
+                     _c105) / _fpp, 0.18, 1e-4)
+    check("纯全带独立偏好 = 1.2（照清一色）", _pot._YAKU_PREF["纯全带"], 1.2)
+    check("混全带偏好仍 1.35（不额外加）", _pot._YAKU_PREF["混全带"], 1.35)
+    near("纯全带满值 = 3 番 × 0.8 × 38.372 × 1.2 × 0.35", _fpp, 38.678976, 1e-5)
+    check("混全 / 纯全两条曲线完全同形（x、y 节点一致）",
+          _pot._PROB_CURVE["混全带"], _pot._PROB_CURVE["纯全带"])
+    check("两条曲线单调不降",
+          [all(_pot._PROB_CURVE[k][i][1] >= _pot._PROB_CURVE[k][i - 1][1]
+               for i in range(1, len(_pot._PROB_CURVE[k])))
+           for k in ("混全带", "纯全带")], [True, True])
+    #: 8.4 / 8.5 / 8.6 三点严格递增：中段不再有平台（旧曲线在 6~7、8~10 有平台）。
+    _shares = [round(_pot._score("混全带", _c105.chanta * (raw / 12.0) ** 2, _c105)
+                     / _fmm, 6) for raw in (8.4, 8.5, 8.6)]
+    check("raw 8.4→8.5→8.6 占比严格递增（无平台）",
+          [_shares[0] < _shares[1] < _shares[2]], [True])
+    check("锚点节点存在：x=0.50173611 → 18.0",
+          [p for p in _pot._PROB_CURVE["混全带"] if abs(p[0] - 0.50173611) < 1e-9],
+          [(0.50173611, 18.0)])
+
+    # ── 2026-12-16 v1.0.6：潜力总分三路线互斥（国士 / 七对子 / 一般型之和 取高） ──
+    print("\n【2026-12-16 v1.0.6：潜力总分互斥（国士 / 七对子 / 一般型）】")
+    _tot = yaku_total
+    near("一般型占优：总分 = 其余役之和（不取国士 / 七对子）",
+         _tot({"断幺": 3.0, "平和": 2.0, "国士": 1.5, "七对子": 0.5}), 5.0, 1e-12)
+    near("国士占优：总分 = 国士（不与一般型相加）",
+         _tot({"国士": 80.0, "混老头": 33.0, "清老头": 18.0, "七对子": 0.1}),
+         80.0, 1e-12)
+    near("七对子占优：总分 = 七对子",
+         _tot({"七对子": 20.0, "断幺": 5.0, "国士": 1.0}), 20.0, 1e-12)
+    check("一般型内部仍叠加（混老头 + 清老头 + 混全带 等都在一般型之和里）",
+          _tot({"混老头": 33.0, "清老头": 18.0, "混全带": 2.0, "国士": 0.0,
+                "七对子": 0.0}), 53.0)
+    _S13 = "1m 9m 1p 9p 1s 9s E S W N P F C"
+    _ck13 = counts_of([to_id(x) for x in _S13.split()])
+    _p13 = yaku_parts(_ck13, (), 0, _EE, _EE, cfg=_pc)
+    check("国士听牌形：国士项 > 其余各项之和",
+          _p13["国士"] > sum(v for k, v in _p13.items() if k != "国士"), True)
+    near("国士听牌形：yaku_value = 国士项（一般型 / 七对子不再加进来）",
+         yaku_value(_ck13, (), 0, _EE, _EE, cfg=_pc), _p13["国士"], 1e-9)
+    check("国士听牌形：yaku_value < 各项原样求和（旧口径）",
+          yaku_value(_ck13, (), 0, _EE, _EE, cfg=_pc) < sum(_p13.values()), True)
+    _ckA3 = counts_of([to_id(x) for x in
+                       "1m 1m 9m 9m 1p 1p 9p 9p 1s 1s 9s E S".split()])
+    _pA3 = yaku_parts(_ckA3, (), 0, _EE, _EE, cfg=_pc)
+    near("A3（v1.0.7 线外阻力）：yaku_value = 一般型之和 130.4076"
+         "（国士 80.10 / 七对子 0.059 不取；清老头 74.10、三色同刻 5.88）",
+         yaku_value(_ckA3, (), 0, _EE, _EE, cfg=_pc), 130.4076, 1e-3)
+    check("A3：一般型之和 > 国士 80.10（总分取一般型，不再与国士相加）",
+          _pA3["国士"] < sum(v for k, v in _pA3.items() if k not in ("国士", "七对子")),
+          True)
+
+    # ── 2026-12-16 v1.0.7：无曲线役的阻力只数线外结构 ──
+    print("\n【2026-12-16 v1.0.7：无曲线役线外阻力（只计线外搭子/对子/顺子刻子/宝牌）】")
+    _c107 = PotentialConfig()
+    check("默认系数：面子 2.0 / 搭子 1.0 / 对子 1.1 / 线外宝牌 1.5",
+          [_c107.grp_out_mianzi_cost, _c107.grp_out_taatsu_cost,
+           _c107.grp_out_pair_cost, _c107.grp_out_dora_cost],
+          [2.0, 1.0, 1.1, 1.5])
+    check("旧 grp_mid_* 字段已改名（不再静默保留旧名）",
+          [hasattr(_c107, _n) for _n in
+           ("grp_mid_mianzi_cost", "grp_mid_ryanmen_cost", "grp_mid_dora_cost")],
+          [False, False, False])
+
+    def _oc(spec, line, dora=None):
+        return _out_rival_cost(counts_of([to_id(x) for x in spec.split()]),
+                               line, dora, _c107)
+
+    _YAO = frozenset(to_id(x) for x in
+                     "1m 9m 1p 9p 1s 9s E S W N P F C".split())
+    _NUM6 = frozenset(to_id(x) for x in "1m 9m 1p 9p 1s 9s".split())
+    _Z7 = frozenset(range(27, 34))
+    _DR3 = frozenset(to_id(x) for x in "P F C".split())
+    _W4 = frozenset(to_id(x) for x in "E S W N".split())
+
+    # 混老头：线内 = 幺九 + 字牌；线外 = 中张。
+    near("混老头 中张浮牌（2m 5p）不计 → 0",
+         _oc("2m 5p 1m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 0.0, 1e-12)
+    near("混老头 线外对子 22m → 1.1",
+         _oc("2m 2m 1m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 1.1, 1e-12)
+    near("混老头 线外两面 23m → 1.0",
+         _oc("2m 3m 1m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 1.0, 1e-12)
+    near("混老头 线外嵌张 24m 不计（搭子只计两面）→ 0",
+         _oc("2m 4m 1m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 0.0, 1e-12)
+    near("混老头 2457m：只计 45 两面 → 1.0（不为嵌张 24/57 做最大匹配）",
+         _oc("2m 4m 5m 7m 1m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 1.0, 1e-12)
+    near("混老头 线外刻子 222m → 2.0",
+         _oc("2m 2m 2m 1m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 2.0, 1e-12)
+    near("混老头 线外顺子 234m → 2.0",
+         _oc("2m 3m 4m 1m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 2.0, 1e-12)
+    near("混老头 2223m 只算刻子 2.0（旧版会再算 23 搭子=3.0）",
+         _oc("2m 2m 2m 3m 1m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 2.0, 1e-12)
+    near("混老头 混合 12m：线内 1m + 线外孤张 2m，线外浮牌不计 → 0",
+         _oc("1m 2m 1m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 0.0, 1e-12)
+    near("混老头 123m：线外 2m3m 自成搭子 → 1.0",
+         _oc("1m 2m 3m 1m 9p 9p 1s 1s 9s 9s E E P", _YAO), 1.0, 1e-12)
+
+    # 清老头：线内 = 数牌幺九 6 种；字牌 + 中张都是线外。
+    near("清老头 字牌孤张 E 不计 → 0",
+         _oc("1m 1m 1m 9m 9m 9m 1p 1p 9p 9p 1s 1s E", _NUM6), 0.0, 1e-12)
+    near("清老头 字牌对子 E E → 1.1",
+         _oc("1m 1m 1m 9m 9m 9m 1p 1p 9p 9p 1s 1s E E", _NUM6), 1.1, 1e-12)
+    near("清老头 字牌刻子 E E E → 2.0",
+         _oc("1m 1m 1m 9m 9m 9m 1p 1p 9p 9p 1s E E E", _NUM6), 2.0, 1e-12)
+    near("清老头 中张浮牌 5m → 0",
+         _oc("1m 1m 1m 9m 9m 9m 1p 1p 9p 9p 1s 1s 5m", _NUM6), 0.0, 1e-12)
+    near("清老头 中张对子 5m5m → 1.1",
+         _oc("1m 1m 1m 9m 9m 9m 1p 1p 9p 9p 1s 5m 5m", _NUM6), 1.1, 1e-12)
+    near("清老头 中张两面 5m6m → 1.0",
+         _oc("1m 1m 1m 9m 9m 9m 1p 1p 9p 9p 1s 5m 6m", _NUM6), 1.0, 1e-12)
+
+    # 字一色：线内 = 字牌 7 种；线外 = 全部数牌（含幺九）。
+    near("字一色 线外数牌孤张 5m/1p/9s → 0",
+         _oc("E E S S W W N N P P 5m 1p 9s", _Z7), 0.0, 1e-12)
+    near("字一色 线外刻子 111m → 2.0",
+         _oc("E E E S S S W W W N N 1m 1m 1m", _Z7), 2.0, 1e-12)
+    near("字一色 线外顺子 123m → 2.0",
+         _oc("E E E S S S W W W N N 1m 2m 3m", _Z7), 2.0, 1e-12)
+    near("字一色 线外对子 11m → 1.1",
+         _oc("E E E S S S W W W N N 1m 1m", _Z7), 1.1, 1e-12)
+    near("字一色 线外两面 23m → 1.0",
+         _oc("E E E S S S W W W N N 2m 3m", _Z7), 1.0, 1e-12)
+    near("字一色 边张 12m 不计 → 0",
+         _oc("E E E S S S W W W N N 1m 2m", _Z7), 0.0, 1e-12)
+    near("字一色 5m5p7p：5p7p 嵌张不计（5m 浮牌不计）→ 0",
+         _oc("E E S S W W N N P P 5m 5p 7p", _Z7), 0.0, 1e-12)
+
+    # 绿一色：线内 = _GREEN；线外 = 非绿牌。
+    near("绿一色 线内 234s 顺子不算阻力 → 0",
+         _oc("2s 3s 4s 6s 6s 6s 8s 8s 8s F F F 2s", _GREEN), 0.0, 1e-12)
+    near("绿一色 线外刻子 555s → 2.0",
+         _oc("5s 5s 5s 6s 6s 6s 8s 8s 8s F F F 2s", _GREEN), 2.0, 1e-12)
+    near("绿一色 线外对子 5s5s → 1.1",
+         _oc("5s 5s 6s 6s 6s 8s 8s 8s F F F 2s 2s", _GREEN), 1.1, 1e-12)
+    near("绿一色 线外两面 23m → 1.0",
+         _oc("2m 3m 5s 6s 6s 6s 8s 8s 8s F F F 2s", _GREEN), 1.0, 1e-12)
+    near("绿一色 线外嵌张 5s7s 不计 → 0",
+         _oc("5s 7s 6s 6s 6s 8s 8s 8s F F F 2s 2s", _GREEN), 0.0, 1e-12)
+    near("绿一色 线内+线外混合 12s：2s 线内、1s 浮牌不计 → 0",
+         _oc("1s 2s 6s 6s 6s 8s 8s 8s F F F 2s 2s", _GREEN), 0.0, 1e-12)
+    near("绿一色 线外浮牌 5s → 0",
+         _oc("5s 6s 6s 6s 8s 8s 8s F F F 2s 2s", _GREEN), 0.0, 1e-12)
+    near("绿一色 线外宝牌 5s 每张 1.5",
+         _oc("5s 6s 6s 6s 8s 8s 8s F F F 2s 2s", _GREEN,
+             frozenset((to_id("5s"),))), 1.5, 1e-12)
+    near("绿一色 线内宝牌 6s 不算阻力 → 0",
+         _oc("5s 6s 6s 6s 8s 8s 8s F F F 2s 2s", _GREEN,
+             frozenset((to_id("6s"),))), 0.0, 1e-12)
+
+    # 小三元 / 小四喜 / 三色同刻：线内 kinds 各不同。
+    near("小三元 线外 123m 顺子 + 45p 搭子 → 3.0",
+         _oc("F F F C C C P P 1m 2m 3m 4p 5p", _DR3), 3.0, 1e-12)
+    near("小三元 线外全浮牌（3m 6m 9m 2p 5p）→ 0",
+         _oc("F F F C C C P P 3m 6m 9m 2p 5p", _DR3), 0.0, 1e-12)
+    near("小四喜 线外 5p7p 嵌张不计 → 0",
+         _oc("E E E S S S W W W N 5m 5p 7p", _W4), 0.0, 1e-12)
+    near("小四喜 线外 5m6m 两面 → 1.0",
+         _oc("E E E S S S W W W N 5m 6m", _W4), 1.0, 1e-12)
+    near("小四喜 线外 5m 浮牌 → 0",
+         _oc("E E E S S S W W W N N 5m", _W4), 0.0, 1e-12)
+    near("小四喜 线外 567m 顺子 → 2.0",
+         _oc("E E E S S S W W W 5m 6m 7m", _W4), 2.0, 1e-12)
+    near("三色同刻 线外 3m5m 嵌张不计（线内=2m 2p 2s）→ 0",
+         _oc("2m 2m 2m 2p 2p 2p 1s 4s 7s 3m 5m 8m E",
+             frozenset((to_id("2m"), to_id("2p"), to_id("2s")))), 0.0, 1e-12)
+    near("三色同刻 线外 4m5m 两面 → 1.0",
+         _oc("2m 2m 2m 2p 2p 2p 2s 2s 2s 1m 4m 5m",
+             frozenset((to_id("2m"), to_id("2p"), to_id("2s")))), 1.0, 1e-12)
+
+    # 端到端：每一项无曲线役的进度都被线外阻力折掉正确的倍数。
+    near("端到端 混老头：线外 2m 对子 cost=1.1 → ((25×1.8/85)/2.1)²×3",
+         parts("1m 1m 9p 9p 1s 1s 9s 9s E E 2m 2m 5p",
+               yaku_grad=True)["混老头"],
+         3.0 * ((25 * 1.8 / 85) / 2.1) ** 2, 1e-9)
+    near("端到端 中张浮牌不改速度：S_HR_FULL 加一张 5p，混老头 grad 分不变",
+         parts(S_HR_FULL + " 5p", yaku_grad=True)["混老头"],
+         parts(S_HR_FULL, yaku_grad=True)["混老头"], 1e-12)
+    near("端到端 清老头：S_CR_Z 的 E 是浮牌不计 → 12×clamp(99/85)² = 12.0",
+         parts(S_CR_Z, yaku_grad=True)["清老头"], 12.0, 1e-9)
+    near("端到端 字一色：S_TSU_N 线外只有浮牌/嵌张（不计）→ 12×(45/85)² = 3.3633",
+         parts(S_TSU_N, yaku_grad=True)["字一色"],
+         12.0 * (45 / 85) ** 2, 1e-9)
+    near("端到端 绿一色：线外 555s 刻子 cost=2.0 → ((61/85)/3)²×12",
+         parts("5s 5s 5s 6s 6s 6s 8s 8s 8s F F F 2s",
+               yaku_grad=True)["绿一色"],
+         12.0 * ((61 / 85) / 3.0) ** 2, 1e-9)
+    near("端到端 小三元：线外 123m 顺 + 45p 搭 cost=3.0 → (66/79)/4 × 3",
+         parts("F F F C C C P P 1m 2m 3m 4p 5p",
+               yaku_grad=True)["小三元"],
+         _c107.shousangen * ((66 / 79) / 4.0), 1e-9)
+    near("端到端 三色同刻：S_SD2 线外 3m5m 嵌张不计 → (60/90) × 3 = 2.0",
+         parts(S_SD2, yaku_grad=True)["三色同刻"], 2.0, 1e-9)
+    near("端到端 小四喜：S_SS3 线外 5p7p 嵌张不计 → 12×0.7 = 8.4",
+         parts(S_SS3, yaku_grad=True)["小四喜"], 8.4, 1e-9)
+    check("老路 yaku_grad=False 逐字不变：S_SD2 仍 60/90×3 = 2.0",
+          parts(S_SD2)["三色同刻"], 2.0)
+    near("老路 yaku_grad=False 逐字不变：S_SS3 仍 0.7×12 = 8.4",
+         parts(S_SS3)["小四喜"], 8.4, 1e-12)
+
+    # A3 在新口径下的分项与总分。
+    near("A3 v1.0.7：清老头 = 74.0982（E、S 孤张字牌是浮牌，不再计阻力）",
+         _pA3["清老头"], 74.098211, 1e-5)
+    near("A3 v1.0.7：三色同刻 = 5.8757（线内 rank1；线外 9m/9p 对子 cost=2.2）",
+         _pA3["三色同刻"], 5.875712, 1e-5)
+    near("A3 v1.0.7：混老头 + 清老头 = 107.1507 > 国士 80.1020",
+         _pA3["混老头"] + _pA3["清老头"], 107.150667, 1e-5)
+    check("A3 v1.0.7：总分仍取一般型（130.4076 > 国士 80.1020）",
+          _pA3["国士"] < yaku_value(_ckA3, (), 0, _EE, _EE, cfg=_pc), True)
+
+    # ── v1.0.7 并入：_yaku_progress 接收线外宝牌惩罚并贯通丢番/剩番 ──
+    print("\n【2026-12-16 v1.0.7：_yaku_progress / han_split 的 dora 透传】")
+    _pcD = PotentialConfig()
+    _ckHR = counts_of([to_id(x) for x in S_HR_PAIR.split()])
+    _pg0 = _yaku_progress(_ckHR, _EE, _EE, _pcD, dora=None)
+    _pg1 = _yaku_progress(_ckHR, _EE, _EE, _pcD, dora=frozenset((to_id("2m"),)))
+    near("_yaku_progress 混老头 无 dora = (30×1.8/85)² = 0.403599",
+         _pg0["混老头"], (30 * 1.8 / 85) ** 2, 1e-9)
+    near("_yaku_progress 混老头 dora={2m}（线外单张宝牌 cost 1.5）→ /2.5 → 0.064576",
+         _pg1["混老头"], ((30 * 1.8 / 85) / 2.5) ** 2, 1e-9)
+    check("_yaku_progress dora 缺省与显式 None 一致（旧调用逐位不变）",
+          _yaku_progress(_ckHR, _EE, _EE, _pcD)["混老头"], _pg0["混老头"])
+    _hs0 = han_split(_ckHR, _EE, _EE, _pcD, dora=None)
+    _hs1 = han_split(_ckHR, _EE, _EE, _pcD, dora=frozenset((to_id("2m"),)))
+    near("han_split dora={2m}：open_han 3.803980→3.070450", _hs1[1],
+         3.070450327, 1e-9)
+    near("han_split dora={2m}：lost_han 3.440139→3.417765", _hs1[0],
+         3.417764616, 1e-9)
+    check("lost_han_if_opened 与 han_split 第 1 项逐位一致（dora 透传）",
+          lost_han_if_opened(_ckHR, _EE, _EE, _pcD,
+                             dora=frozenset((to_id("2m"),))), _hs1[0])
+    check("open_han_if_opened 与 han_split 第 2 项逐位一致（dora 透传）",
+          open_han_if_opened(_ckHR, _EE, _EE, _pcD,
+                             dora=frozenset((to_id("2m"),))), _hs1[1])
+    check("open_han_detail 与 han_split 的 (第 2 项, 第 3 项) 逐位一致（dora 透传）",
+          open_han_detail(_ckHR, _EE, _EE, _pcD,
+                          dora=frozenset((to_id("2m"),))), (_hs1[1], _hs1[2]))
+    check("dora 让混老头等路线进度下降：open_han 降、lost_han 也降",
+          [_hs1[1] < _hs0[1], _hs1[0] < _hs0[0]], [True, True])
+    #: 混一色线外宝牌也经 `_yaku_progress` 进入丢番估算（主门万 10 张 + E E + 1p）。
+    _ckMix = counts_of([to_id(x) for x in
+                        "1m 2m 3m 4m 5m 6m 7m 8m 9m 1m E E 1p".split()])
+    _mix_p0 = _yaku_progress(_ckMix, _EE, _EE, _pcD, dora=None)["混一色"]
+    _mix_p1 = _yaku_progress(_ckMix, _EE, _EE, _pcD,
+                             dora=frozenset((to_id("1p"),)))["混一色"]
+    near("_yaku_progress 混一色 无 dora = 0.782544", _mix_p0, 0.782544379, 1e-9)
+    near("_yaku_progress 混一色 线外宝牌 1p → 0.391272（原路径拿不到 dora）",
+         _mix_p1, 0.391272189, 1e-9)
+    near("lost_han_if_opened 混一色 dora={1p}：3.410275→3.014304",
+         lost_han_if_opened(_ckMix, _EE, _EE, _pcD,
+                            dora=frozenset((to_id("1p"),))),
+         3.014304411, 1e-9)
+    check("lost_han_if_opened dora={1p} < dora=None（3.014304 < 3.410275）",
+          lost_han_if_opened(_ckMix, _EE, _EE, _pcD,
+                             dora=frozenset((to_id("1p"),)))
+          < lost_han_if_opened(_ckMix, _EE, _EE, _pcD), True)
+    check("lost_han_if_opened 不传 dora 与显式 None 逐位一致",
+          lost_han_if_opened(_ckMix, _EE, _EE, _pcD),
+          han_split(_ckMix, _EE, _EE, _pcD, dora=None)[0])
 
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     return 1 if fail else 0

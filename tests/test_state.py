@@ -160,11 +160,16 @@ def main() -> int:
     check("刚收到 reach：还没打出宣言牌", s.riichi_decl_actor, None)
     s.apply({"type": "dahai", "actor": 1, "pai": "1s", "tsumogiri": True})
     check("宣言牌认出来了", s.riichi_decl_actor, 1)
+    check("宣言牌落下 → 一发窗口开启", s.ippatsu_live[1], True)
     s.apply({"type": "reach_accepted", "actor": 1})
     check("reach_accepted 之后还记着", s.riichi_decl_actor, 1)
+    check("reach_accepted 之后一发仍有效", s.ippatsu_live[1], True)
     s.apply({"type": "tsumo", "actor": 2, "pai": "9p"})
     s.apply({"type": "dahai", "actor": 2, "pai": "2s", "tsumogiri": True})
     check("下一家一打牌就清掉", s.riichi_decl_actor, None)
+    check("别家摸牌 / 打牌不清一发", s.ippatsu_live[1], True)
+    s.apply({"type": "tsumo", "actor": 1, "pai": "9p"})
+    check("立直家下一次摸牌才清一发", s.ippatsu_live[1], False)
 
     # 自己立直：`riichi_pending` 走的是另一条路，宣言牌同样要记下来
     s = fresh(BASE)
@@ -174,6 +179,20 @@ def main() -> int:
     s.apply({"type": "dahai", "actor": 0, "pai": "1s", "tsumogiri": True})
     check("自己的宣言牌也记下来", s.riichi_decl_actor, 0)
     check("打完之后 pending 关掉", s.riichi_pending, False)
+
+    # 完整一发窗口：别家打出的牌（不是宣言牌）在这一巡内被鸣，也破一发
+    s = fresh(BASE)
+    s.apply({"type": "tsumo", "actor": 1, "pai": "9p"})
+    s.apply({"type": "reach", "actor": 1})
+    s.apply({"type": "dahai", "actor": 1, "pai": "1s", "tsumogiri": True})
+    s.apply({"type": "reach_accepted", "actor": 1})
+    check("宣言牌之后一发仍有效", s.ippatsu_live[1], True)
+    s.apply({"type": "tsumo", "actor": 2, "pai": "9p"})
+    s.apply({"type": "dahai", "actor": 2, "pai": "2s", "tsumogiri": True})
+    check("一发巡内、别家打出的不是宣言牌，仍有效", s.ippatsu_live[1], True)
+    s.apply({"type": "pon", "actor": 3, "target": 2, "pai": "2s",
+             "consumed": ["2s", "2s"]})
+    check("别家鸣牌把一发破掉", s.ippatsu_live, [False] * 4)
 
     print("\n== 已打出的张数（危险度 z 的巡目） ==")
     s = fresh(BASE)

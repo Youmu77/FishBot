@@ -33,15 +33,15 @@ _pending = []
 
 
 def _gain(t, kind, win_tile, after_counts, discard, after, consumed):
-    has_yaku, pts = _orig_gain(t, kind, win_tile, after_counts, discard,
-                               after, consumed)
+    has_yaku, pts, yaku_prog = _orig_gain(t, kind, win_tile, after_counts,
+                                          discard, after, consumed)
     _pending.append((after, pts))
-    return has_yaku, pts
+    return has_yaku, pts, yaku_prog
 
 
 def _value(t, kind, win_tile, after_counts, discard, after, eff, consumed):
-    mv, has_yaku = _orig_value(t, kind, win_tile, after_counts, discard,
-                               after, eff, consumed)
+    mv, has_yaku, yaku_prog = _orig_value(t, kind, win_tile, after_counts,
+                                          discard, after, eff, consumed)
     after_g, pts = _pending.pop() if _pending else (None, 0.0)
     STATS["n"] += 1
     if after is not None and after <= 0:
@@ -52,7 +52,7 @@ def _value(t, kind, win_tile, after_counts, discard, after, eff, consumed):
         STATS["pts_potential"].append(pts)
     STATS["d_pts"].append(mv.d_points)
     STATS["d_speed"].append(mv.d_speed)
-    return mv, has_yaku
+    return mv, has_yaku, yaku_prog
 
 
 def _mean(xs):

@@ -115,7 +115,8 @@ def main() -> int:
     from run_env import SEED_STRIDE
 
     default = _cfg("all")
-    workers = min(16, os.cpu_count() or 1)
+    #: 默认 12 个 worker（2026-12-16 用户定）；`MJ_WORKERS` 可覆盖。
+    workers = int(os.environ.get("MJ_WORKERS") or min(12, os.cpu_count() or 1))
     results = []
     import concurrent.futures as cf
 

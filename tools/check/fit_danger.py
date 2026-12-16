@@ -174,7 +174,7 @@ def _job(path):
     return scan_file(path)
 
 
-def scan(files, workers=16):
+def scan(files, workers=12):
     tot = Counter()
     with ProcessPoolExecutor(max_workers=workers) as ex:
         for c in ex.map(_job, [str(p) for p in files], chunksize=8):

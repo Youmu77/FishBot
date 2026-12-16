@@ -12,8 +12,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mjbot.danger import (CAP, HALF5, HALF_IN, HALF_OUT, NO_SUJI, NORM,
-                          ONE_SUJI, TURN_WEIGHT, danger_of, honor_danger, raw)
+from mjbot.danger import (CAP, HALF5, HALF_IN, HALF_OUT, HONOR, NO_SUJI,
+                          NORM, ONE_SUJI, TURN_WEIGHT, danger_of,
+                          honor_danger, raw)
 from mjbot.feat import extract
 from mjbot.state import GameState
 
@@ -36,7 +37,7 @@ def main() -> int:
           round(danger_of(5, NO_SUJI, 10), 3),
           round(min(CAP, raw(5, NO_SUJI, 10) / NORM), 3))
     check("CAP 还是 2.0", CAP, 2.0)
-    check("最高格被封顶到 CAP（4 无筋 z=20）", danger_of(4, NO_SUJI, 20), CAP)
+    check("4 无筋 z=20 被封顶到 CAP", danger_of(4, NO_SUJI, 20), CAP)
     check("没有曲线超过 CAP",
           max(danger_of(k, s, z) for (k, s), pts in __import__("mjbot.danger", fromlist=["CURVES"]).CURVES.items() for z, _ in pts),
           CAP)
@@ -82,7 +83,10 @@ def main() -> int:
           honor_danger(15, 1, 1) > honor_danger(15, 2, 1)
           > honor_danger(15, 3, 1) > honor_danger(15, 4, 1), True)
     check("三元 m1n1 ≈ 0.65", round(honor_danger(15, 1, 1), 2), 0.65)
-    check("m=4 实测 0", honor_danger(15, 4, 1), 0.0)
+    check("m=4 暂记 0（含三元 m4n3）；拟合原始值保留",
+          (max(honor_danger(k, 4, n) for k in (11, 12, 13, 14, 15)
+               for n in (1, 2, 3, 4)), HONOR.get((15, 4, 3))),
+          (0.0, 0.001))
     check("所有字牌格都不超过 CAP",
           max(honor_danger(k, m, n) for k in (11, 12, 13, 14, 15)
               for m in range(1, 5) for n in range(1, m + 1)) <= CAP, True)
@@ -141,6 +145,28 @@ def main() -> int:
     own_e = [0] * 34; own_e[27] = 1               # 自己 1 张东，座位/场风都是东 → 连风
     h5 = replace(h4, own=tuple(own_e), seen=tuple([0] * 34))
     check("连风走 kind 14", h5.danger(27) == honor_danger(14, 1, 1), True)
+
+    print("\n【危险度因子表.md：每张表的列数与表头一致，数据格不为空】")
+    root = Path(__file__).resolve().parents[1]
+    tbl_bad = []
+    ncol = 0
+    for ln_no, ln in enumerate(
+            (root / "危险度因子表.md").read_text(encoding="utf-8").split("\n"), 1):
+        t = ln.strip()
+        if not t.startswith("|"):
+            ncol = 0
+            continue
+        cells = [c.strip() for c in t.strip("|").split("|")]
+        if ncol and all(c and set(c) <= set("-:") for c in cells):
+            continue                              # 分隔行
+        if not ncol:
+            ncol = len(cells)
+        elif len(cells) != ncol:
+            tbl_bad.append((ln_no, "列数", len(cells), ncol))
+        elif not all(cells):
+            tbl_bad.append((ln_no, "空单元格"))
+    check("每张表每行列数 = 表头列数且无空单元格（半筋数据行 10 列，牌/状态已拆开）",
+          tbl_bad, [])
 
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     return 0 if fail == 0 else 1

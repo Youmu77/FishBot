@@ -143,7 +143,8 @@ def main() -> int:
     if not picks:
         raise SystemExit(f"没有配置 {only!r}。可选：{[nm for nm, _ in CANDIDATES]}")
 
-    workers = min(16, os.cpu_count() or 1)
+    #: 默认 12 个 worker（2026-12-16 用户定）；`MJ_WORKERS` 可覆盖。
+    workers = int(os.environ.get("MJ_WORKERS") or min(12, os.cpu_count() or 1))
     print(f"{len(picks)} 格 × {n} 局，对现役，{workers} 个进程……"
           f"（{time.strftime('%Y-%m-%d %H:%M')} 开始）")
 

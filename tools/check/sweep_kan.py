@@ -80,7 +80,7 @@ def work(seed: int):
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 40
     seeds = seed_list(n)
-    workers = min(16, n, os.cpu_count() or 1)
+    workers = min(12, n, os.cpu_count() or 1)
     print(f"每组 {n} 场，seed {seeds[0]}~{seeds[-1]}\n")
     print("| 门槛 | 加杠风险 | 暗杠 | 加杠 | 暗杠率 | 加杠率 |")
     print("|---|---|---|---|---|---|")

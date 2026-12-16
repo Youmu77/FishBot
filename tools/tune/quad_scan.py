@@ -47,6 +47,38 @@
 riichienv 不写 `yaku`，所以拿事件流重放四家手牌再调 `yaku.score_yaku`
 （复用 `lineup_2v2.analyze`，别复制）。**不含宝牌**（宝牌是番不是役）。
 
+**`--yaku-by-group`（2026-12-16 补）**：役种表改成**按配置分组**——每个配置单独
+一节（`### [编号] 配置标签`），节内先一行「和了 N 次」作分母，表头固定
+`| 役种 | 总数 |`；行按总数降序、同数按役名升序，役名去掉 `(门清)` / `(副露)`
+后缀合并；「总数」写成 `总达成次数（其中门清次数）`（全角括号、无空格，门清 0
+也写 `N（0）`，例 `399（260）`）。此模式**不打印**旧的门清 / 副露分列役种表与
+「食い下がり六役」拆表（信息已并入每组表）；不开时输出与以前逐字一致。
+
+**`--yaku-merged`（2026-12-16 补）**：役种部分**只出两张表**（行为表、按种子
+聚合表、配置列表、开头日志等其余输出与默认完全一致）：
+
+1. 「役种达成次数（门清 + 副露，不区分）」：一张宽表，列为配置编号
+   `0..N-1` + `合计`（列标题只写编号，不写配置值）；`和了` 行口径同默认模式
+   （`acc[idx]["wins"]`）；每个役的计数 = 门清 + 副露合并后的总数，单元格只写
+   整数、不带括号、不分门清 / 副露；行按所有配置的合计总数降序、同数按役名
+   升序；只列出现过的役（同旧表 `for k in sorted(tot, ...)`）。例（4 配置）：
+
+   | 役 | 0 | 1 | 2 | 3 | 合计 |
+   |---|---|---|---|---|---|
+   | **和了** | 120 | 118 | 121 | 119 | 478 |
+   | 立直 | 97 | 95 | 99 | 96 | 387 |
+   | 混一色 | 5 | 4 | 6 | 5 | 20 |
+
+   表前说明行：`每档 {n*4//N} 座位场（≈ {n//N} 场对局的份额）；分母见「和了」一行。`
+
+2. 「食い下がり六役：门清 / 副露拆分」：沿用默认模式那一段的格式
+   （`| 役 | 达成 | 列... |`，每役三行：门清 / 副露 / 副露占比），列标题同样
+   只写配置编号 `0..N-1`。六役：混一色、清一色、一气通贯、三色同顺、
+   混全带幺九、纯全带幺九。
+
+此模式**不打印** `split_open` 分列役种表与按配置分组表；与 `--yaku-by-group`
+**互斥**（同时给出报中文错误退出）。开关关闭时输出与以前逐字一致。
+
 **`t` 是单样本口径**：`(顺位 − 2.5) / (种子间标准差 / √种子数)`，不是配对差。
 它比 2v2 的配对 `t` 钝，所以**扫参只用来粗排**——把明显好和明显差的挑出来，
 入围的再上 2v2 / group 4 精测。
@@ -75,6 +107,8 @@ from collections import Counter
 from duel import _reward          # noqa: E402
 from quad import _build           # noqa: E402
 from stats import mean_se, t_stat  # noqa: E402  （同目录 stats.py）
+from yaku_report import (SASHI, group_lines, label_of,  # noqa: E402  （同目录 yaku_report.py）
+                         merged_lines)
 
 SIDE = ("rank", "score", "wins", "deals", "riichis", "melds", "kans", "win_pts")
 
@@ -115,11 +149,7 @@ def _label(kw) -> str:
     """配置的一行标签。`_build` 走的两个分支返回的东西不一样：档位名那个分支
     返回字符串（`all`），字段覆盖那个分支返回 `{字段: 值}` 的 dict。两种都要能打。
     """
-    if isinstance(kw, str):
-        return kw
-    if not kw:
-        return "-"
-    return ",".join(str(v) for v in kw.values())
+    return label_of(kw)
 
 
 def _schedule(cfgs, seeds_list, mixer: int):
@@ -155,6 +185,10 @@ def main() -> int:
     seedfile = ""
     spread = False
     mixer = None
+    #: 役种表按配置分组（2026-12-16 补）；默认关，旧输出一字不变。
+    yaku_by_group = False
+    #: 役种表合并宽表（门清 + 副露），与 `--yaku-by-group` 互斥；默认关。
+    yaku_merged = False
     specs: list[str] = []
     i = 0
     while i < len(args):
@@ -171,9 +205,15 @@ def main() -> int:
             spread = True; i += 1
         elif a == "--mixer":
             mixer = int(args[i + 1]); i += 2
+        elif a == "--yaku-by-group":
+            yaku_by_group = True; i += 1
+        elif a == "--yaku-merged":
+            yaku_merged = True; i += 1
         else:
             specs.append(a); i += 1
 
+    if yaku_merged and yaku_by_group:
+        raise SystemExit("--yaku-merged 和 --yaku-by-group 互斥，只能选一个")
     n_cfg = len(specs)
     if n_cfg < 4 or n_cfg % 4:
         raise SystemExit(f"配置数要是 4 的倍数，给了 {n_cfg} 个")
@@ -233,7 +273,9 @@ def main() -> int:
         raise SystemExit(f"座位覆盖不均（应为每格 {want} 次）：{wrong}")
     print(f"覆盖自检通过：{len(cover)} 个（配置, 座位）格，每格 {want} 次")
 
-    workers = min(16, os.cpu_count() or 1)
+    #: 默认 12 个 worker（2026-12-16 用户定）；`MJ_WORKERS` 可覆盖。只有用户在测试需求里
+    #: 明确写「可以开 16 workers」时才用 16（不要用 20）。
+    workers = int(os.environ.get("MJ_WORKERS") or min(12, os.cpu_count() or 1))
     rows = []
     with cf.ProcessPoolExecutor(max_workers=workers) as ex:
         fut = {ex.submit(work, job): job[0] for job in jobs}
@@ -319,6 +361,16 @@ def main() -> int:
     #: 的六役靠这个才看得清「副露减番的达成」和「门清达成的达成」各多少次；
     #: 不分的话同一个役名混着两种番数，读不出「做牌倾向」偏在哪一侧。
     labels = [_label(kw) for _c, kw in cfgs]
+    if yaku_by_group:
+        print()
+        for line in group_lines(acc, labels):
+            print(line)
+        return 0
+    if yaku_merged:
+        print()
+        for line in merged_lines(acc, n):
+            print(line)
+        return 0
     tot = Counter()
     for idx in range(n_cfg):
         tot.update(acc[idx]["yaku"])
@@ -334,11 +386,8 @@ def main() -> int:
               + f" | {tot[k]} |")
 
     # ── 食い下がり六役 ──
-    #: 名字用 `yaku.score_yaku` 的写法（`混全带幺九` / `一气通贯` / `三色同顺`），
-    #: 不是 `potential.py` 的短名（`混全带` / `一通` / `三色`）。两边是两张表，
-    #: 抄错名字不会报错、只会静默出 0——第一版就是这么错的。
-    SASHI = ("混一色", "清一色", "一气通贯", "三色同顺",
-             "混全带幺九", "纯全带幺九")
+    #: 六役名单在 `yaku_report.SASHI`（`yaku.score_yaku` 的写法，不是
+    #: `potential.py` 的短名）；默认表与 `--yaku-merged` 的拆分表共用。
     print("\n### 食い下がり六役：门清 / 副露拆分")
     print("\n| 役 | 达成 | " + " | ".join(labels) + " |")
     print("|---|---|" + "---|" * len(labels))

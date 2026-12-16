@@ -75,7 +75,7 @@ def main() -> int:
         return 1
 
     K = R = H = M = Y = 0
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     with cf.ProcessPoolExecutor(max_workers=workers) as ex:
         for k, r, h, m, y in ex.map(scan_file, [str(p) for p in files],
                                     chunksize=16):

@@ -98,11 +98,11 @@ def _install() -> None:
     buf: dict = {}
 
     def value(t, kind, win_tile, after_counts, discard, after, eff, consumed):
-        v, has_yaku = orig_value(t, kind, win_tile, after_counts, discard,
-                                 after, eff, consumed)
+        v, has_yaku, yaku_prog = orig_value(t, kind, win_tile, after_counts,
+                                            discard, after, eff, consumed)
         buf["ds"], buf["dp"], buf["sf"] = v.d_speed, v.d_points, v.d_safety
         buf["after"] = after
-        return v, has_yaku
+        return v, has_yaku, yaku_prog
 
     def should(v, ctx, cfg=None, level=0.0):
         d = orig_should(v, ctx, cfg, level)
@@ -688,7 +688,7 @@ def _print_pair(parts: list[dict]) -> None:
     b_no_v = sum(1 for r in blocked if r["score"] is None)
     wt_v = [r["score"] for r in b_wt if r["score"] is not None]
 
-    print("\n## 被拦掉的第二鸣：V 分布（门槛 2.6，`points_weight = 2.0`）\n")
+    print("\n## 被拦掉的第二鸣：V 分布（门槛 2.6，`points_weight = 2.4`）\n")
     print(f"- **B 批实际拦掉的 k==1 候选**：{len(blocked):,} 个；有 V 的 "
           f"{len(b_v):,} 个，没算出 V 的 {b_no_v:,} 个"
           f"（形态筛 / 没走到打牌选择）。")
@@ -748,7 +748,7 @@ def main() -> int:
         #: 测试日志「常用测试方法」：实验默认每次随机抽一批，记 `base+step`。
         seeds_, base, step = random_seeds(n)
         pool = f"随机池 base={base} step={step}（记下这两个数才能复现）"
-    workers = min(16, n, os.cpu_count() or 1)
+    workers = min(12, n, os.cpu_count() or 1)
     print(f"{n} 场，{pool}，{workers} 进程，"
           f"模式：{'配对干预' if intervene else '描述'}")
     with cf.ProcessPoolExecutor(max_workers=workers,

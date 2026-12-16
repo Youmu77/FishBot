@@ -88,7 +88,7 @@ def work(seed: int) -> dict:
 def main() -> int:
     n_games = int(sys.argv[1]) if len(sys.argv) > 1 else 48
     seeds = [6000 + i for i in range(n_games)]
-    workers = min(16, n_games, os.cpu_count() or 1)
+    workers = min(12, n_games, os.cpu_count() or 1)
     print(f"每组 {n_games} 场，tenkei_by_shanten = {TENKEI_TBL}\n")
 
     rows = []

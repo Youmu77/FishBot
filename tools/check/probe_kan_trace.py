@@ -72,7 +72,7 @@ def _pct(xs: list[float], q: float) -> float:
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 40
     seeds = seed_list(n)
-    workers = min(16, n, os.cpu_count() or 1)
+    workers = min(12, n, os.cpu_count() or 1)
     print(f"{n} 场，{workers} 进程\n")
 
     rows: list[tuple] = []

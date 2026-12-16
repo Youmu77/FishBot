@@ -90,7 +90,7 @@ def _mean(rows: dict[int, dict], key: str) -> float:
 
 def main() -> int:
     args = sys.argv[1:]
-    n, workers, grids, log = 200, min(16, os.cpu_count() or 1), [], None
+    n, workers, grids, log = 200, min(12, os.cpu_count() or 1), [], None
     i = 0
     while i < len(args):
         a = args[i]

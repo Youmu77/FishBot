@@ -71,7 +71,7 @@ def main() -> int:
     n_games = int(sys.argv[1]) if len(sys.argv) > 1 else 200
     thr = float(sys.argv[2]) if len(sys.argv) > 2 else 0.20
     seeds = [7000 + i for i in range(n_games)]
-    workers = min(16, n_games, os.cpu_count() or 1)
+    workers = min(12, n_games, os.cpu_count() or 1)
     print(f"门槛 {thr}，{n_games} 场（seed {seeds[0]}~{seeds[-1]}），{workers} 进程\n")
 
     seats: list[int] = []

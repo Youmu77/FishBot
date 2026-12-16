@@ -196,7 +196,7 @@ def main() -> int:
 
     bot_n = _num("--bot")
     n = _num("--n")
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
 
     if bot_n:
         from seeds import random_seeds

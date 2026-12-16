@@ -49,10 +49,13 @@ def test_default_silent():
     #: 只有这条测试在测它的默认值。现在直接测活的那些字段。
     #: **2026-12-10 03:1x：`points_weight` 从 1.0 改 2.0**（局收支归一的区间内，
     #: 见 `开发记录.md` 0.9.101 / 0.9.100），speed / safety 不变。
-    check("默认权重 speed=1 / points=2 / safety=1",
+    #: 2026-12-16：`points_weight` 默认 2.0 → 2.4（G1/G2 粗扫，用户拍板）。
+    #: 2026-12-16 19:39：`speed_weight` 默认 1.0 → 1.6（16 档扫参 #6~#15 不显著，
+    #: 取 1.6 为轴；线上每半庄 N(1.6, 0.15) 削平到 [1.3, 1.9]）。
+    check("默认权重 speed=1.6 / points=2.4 / safety=1",
           (MeldConfig().speed_weight, MeldConfig().points_weight,
            MeldConfig().safety_weight),
-          (1.0, 2.0, 1.0))
+          (1.6, 2.4, 1.0))
 
 
 # ── 二、防守时默认拒鸣 ──────────────────────────────────────────
@@ -64,47 +67,53 @@ def test_defence_is_soft():
     # 门槛显式设 0：这一小节锁的是**等号语义**（V 恰好等于门槛算过），
     # 不是锁默认门槛值——默认已按副露数分档（见 `MeldConfig.meld_threshold_by_count`）。
     #: 门槛显式设 0：四格都写 0（旧的标量 `meld_threshold` 2026-12-16 已删）。
-    cfg = MeldConfig(enabled=True, meld_threshold_by_count=(0.0,) * 4)   # defend_penalty 0.55
-    #: `route_cost = by_count[0] = 1.83`（门清那一格：`2.0 × 1.35 × 0.678`，
+    #: `speed_weight=1.0` 显式锁定：本节算的是「压线等号 / 防守扣分」的刻度，
+    #: 与速度默认值无关（2026-12-16 默认已 1.0→1.6），不锁定会被 1.6 倍拉跑。
+    cfg = MeldConfig(enabled=True, meld_threshold_by_count=(0.0,) * 4,
+                     speed_weight=1.0)   # defend_penalty 0.55
+    #: `route_cost = by_count[0] = 1.86`（门清那一格：1.83 的来历是 `2.0 × 1.35 × 0.678`，
     #: 后两个因子分别是旧的 `route_cost_han_weight` 和旧 `open_han` 项的均值折扣，
-    #: 2026-12-11 都并进来了）。`lost_han` 不传就是 0，所以这里拿到的就是
-    #: 1.83 的裸值——和真实对局里门清手牌副露候选的代价一致。
-    ctx = MeldContext(n_melds=0, turn=0)      # route_cost = 1.83
+    #: 2026-12-11 都并进来了；2026-12-16 按 G1/G2 粗扫微移 1.83 → 1.86）。
+    #: `lost_han` 不传就是 0，所以这里拿到的就是
+    #: 1.86 的裸值——和真实对局里门清手牌副露候选的代价一致。
+    ctx = MeldContext(n_melds=0, turn=0)      # route_cost = 1.86
 
     # 边缘的一碰：进攻时正好压线，防守时不鸣
-    #: `d_speed` 取 1.83 是为了让 V 正好落在 0——**不是在怀疑这个值**，是要构造
-    #: 等号来验「门槛是 ≥ 不是 >」。1.83 就是 `route_cost_by_count[0]`。
-    small = MeldValue(d_speed=1.83, d_points=0, d_safety=0)   # V = 1.83 − 1.83 = 0
+    #: `d_speed` 取 1.86 是为了让 V 正好落在 0——**不是在怀疑这个值**，是要构造
+    #: 等号来验「门槛是 ≥ 不是 >」。1.86 就是 `route_cost_by_count[0]`。
+    small = MeldValue(d_speed=1.86, d_points=0, d_safety=0)   # V = 1.86 − 1.86 = 0
     check("进攻时压线也鸣（门槛是 ≥）",
           should_meld(small, ctx, cfg, level=0.0).take, True)
     check("防守时同一个碰就不鸣（0 − 0.55 < 0）",
           should_meld(small, ctx, cfg, level=1.0).take, False)
 
     # 但赚得够大，防守时照样鸣——这就是「软」的意义
-    big = MeldValue(d_speed=3, d_points=8000, d_safety=-1)   # 3+16−1−1.83−0.55 = 15.62
+    big = MeldValue(d_speed=3, d_points=8000, d_safety=-1)   # 3+19.2−1−1.86−0.55 = 18.79
     d = should_meld(big, ctx, cfg, level=1.0)
     check("吃 dora 提打点，防守时也鸣", d.take, True)
     check("理由里写明防守惩罚", any("防守惩罚" in r for r in d.reasons), True)
 
     # 惩罚随档位连续变化，不是开关
-    #: `points_weight` 2026-12-10 起是 2.0，所以 2000 点算 4 分不是 2 分。
-    #: 门清那一格 2026-12-11 起是 1.83，所以 V = 4+4−1.83 = 6.17。1.83 不是整数，
+    #: `points_weight` 2026-12-10 改 2.0，2026-12-16 又改 2.4，所以现在 2000 点算 4.8 分。
+    #: 门清那一格 2026-12-16 是 1.86（2026-12-11 起曾是 1.83），
+    #: 所以 V = 4+4.8−1.86 = 6.94。1.86 不是整数，
     #: 三档都走 `round`（早先 2.7 时档位 0 那档能精确比，现在不行了）。
-    mid = MeldValue(d_speed=4, d_points=2000, d_safety=0)     # 4+4−1.83 = 6.17
-    check("档位 0 时 V=6.17",
-          round(should_meld(mid, ctx, cfg, level=0.0).score, 6), 6.17)
-    check("档位 0.5 扣 0.275 → 5.895",
-          round(should_meld(mid, ctx, cfg, level=0.5).score, 6), 5.895)
-    check("档位 1.0 扣 0.55 → 5.62",
-          round(should_meld(mid, ctx, cfg, level=1.0).score, 6), 5.62)
+    mid = MeldValue(d_speed=4, d_points=2000, d_safety=0)     # 4+4.8−1.86 = 6.94
+    check("档位 0 时 V=6.94",
+          round(should_meld(mid, ctx, cfg, level=0.0).score, 6), 6.94)
+    check("档位 0.5 扣 0.275 → 6.665",
+          round(should_meld(mid, ctx, cfg, level=0.5).score, 6), 6.665)
+    check("档位 1.0 扣 0.55 → 6.39",
+          round(should_meld(mid, ctx, cfg, level=1.0).score, 6), 6.39)
     check("压完还是赚，那就鸣",
           should_meld(mid, ctx, cfg, level=1.0).take, True)
 
     # 惩罚和门槛都能调
-    heavy = MeldConfig(enabled=True, defend_penalty=10.0)
+    heavy = MeldConfig(enabled=True, defend_penalty=10.0, speed_weight=1.0)
     check("惩罚调大就压住了",
           should_meld(mid, ctx, heavy, level=1.0).take, False)
-    gate = MeldConfig(enabled=True, meld_threshold_by_count=(7.0,) * 4)
+    gate = MeldConfig(enabled=True, meld_threshold_by_count=(7.0,) * 4,
+                      speed_weight=1.0)
     check("门槛抬高就要求更多",
           should_meld(mid, ctx, gate, level=0.0).take, False)
     check("门槛 0 时同一手就鸣",
@@ -136,37 +145,62 @@ def test_triggers():
     check("什么理由都没有 → 拒",
           should_meld(v, MeldContext(), cfg, level=1.0).take, False)
 
-    # ① 消一发
-    d = should_meld(v, MeldContext(on_riichi_declaration=True), cfg, level=1.0)
-    check("消一发 → 鸣", d.take, True)
-    check("理由里有「消一发」", any("消一发" in r for r in d.reasons), True)
+    # ① 破一发：完整一发窗口（2026-12-16）——不只是宣言牌那一张
+    d = should_meld(v, MeldContext(ippatsu_window=True), cfg, level=1.0)
+    check("一发巡内 → 鸣", d.take, True)
+    check("理由里有「破一发」", any("破一发" in r for r in d.reasons), True)
 
-    # ② 抢海底
-    d = should_meld(v, MeldContext(tiles_left=1), cfg, level=1.0)
-    check("抢海底 → 鸣", d.take, True)
+    # ② 错海底：剩 ≤8 且（若不鸣）海底归立直家
+    d = should_meld(v, MeldContext(tiles_left=8, haitei_riichi=True),
+                    cfg, level=1.0)
+    check("剩 8 张且海底归立直家 → 鸣", d.take, True)
     check("理由里有「海底」", any("海底" in r for r in d.reasons), True)
-    check("剩 2 张还不算",
-          should_meld(v, MeldContext(tiles_left=2), cfg, level=1.0).take, False)
+    check("海底不归立直家不算",
+          should_meld(v, MeldContext(tiles_left=8, haitei_riichi=False),
+                      cfg, level=1.0).take, False)
+    check("剩 9 张不算（> steal_last_tiles 默认 8）",
+          should_meld(v, MeldContext(tiles_left=9, haitei_riichi=True),
+                      cfg, level=1.0).take, False)
+    check("默认 steal_last_tiles=8", MeldConfig().steal_last_tiles, 8)
+    # 海底归属按 `(discarder + tiles_left) % 4` 判（2026-12-16 用户口径）
+    from types import SimpleNamespace
+    from mjbot.act import _haitei_to_riichi
+    st_h = SimpleNamespace(n_tsumo=62, riichi=[False, False, True, False])
+    check("剩余 8 张：出牌者 2 打完，第 8 摸（海底）仍是座位 2 → 归立直家",
+          _haitei_to_riichi(st_h, 2), True)
+    check("同一局面换出牌者 1：海底归座位 1（未立直）",
+          _haitei_to_riichi(st_h, 1), False)
+    check("没有打牌者（自摸）不算错海底",
+          _haitei_to_riichi(st_h, -1), False)
 
-    # ③ 形听
+    # ③ 形听：余牌够近、鸣后听牌、安全容量 ≥ 门槛
     d = should_meld(v, MeldContext(tiles_left=10, gives_tenpai=True,
-                                   n_safe_after=3), cfg, level=1.0)
+                                   n_safe_after=3.0), cfg, level=1.0)
     check("形听 → 鸣", d.take, True)
-    check("余安牌不够就不给形听",
+    check("安全容量不够就不给形听",
           should_meld(v, MeldContext(tiles_left=10, gives_tenpai=True,
-                                     n_safe_after=1), cfg, level=1.0).take, False)
+                                     n_safe_after=1.0), cfg, level=1.0).take, False)
     check("太早不算形听",
           should_meld(v, MeldContext(tiles_left=40, gives_tenpai=True,
-                                     n_safe_after=3), cfg, level=1.0).take, False)
+                                     n_safe_after=3.0), cfg, level=1.0).take, False)
     check("不听牌也不算",
           should_meld(v, MeldContext(tiles_left=10, gives_tenpai=False,
-                                     n_safe_after=3), cfg, level=1.0).take, False)
+                                     n_safe_after=3.0), cfg, level=1.0).take, False)
+
+    # 杠不吃这三条（route_free=True）：条件全满足也不加分
+    check("自摸杠不吃三条例外",
+          should_meld(MeldValue(),
+                      MeldContext(ippatsu_window=True, tiles_left=1,
+                                  haitei_riichi=True, gives_tenpai=True,
+                                  n_safe_after=5.0, route_free=True),
+                      cfg, level=1.0).take, False)
 
     # 三条都关掉 → 只剩 V(鸣)，没有额外加分
     off = MeldConfig(enabled=True, defend_penalty=0.0)
     d = should_meld(MeldValue(),
-                    MeldContext(on_riichi_declaration=True, tiles_left=1,
-                                gives_tenpai=True, n_safe_after=5),
+                    MeldContext(ippatsu_window=True, tiles_left=1,
+                                haitei_riichi=True,
+                                gives_tenpai=True, n_safe_after=5.0),
                     off, level=1.0)
     check("三条通道都没开 → 拒", d.take, False)
 
@@ -176,16 +210,19 @@ def test_triggers():
 
 def test_value():
     print("\n【V(鸣) 是加权和】")
-    cfg = MeldConfig(enabled=True, meld_threshold_by_count=(0.0,) * 4)   # 只验加权和，门槛归零
-    ctx = MeldContext(n_melds=0, turn=0)          # route_cost = 1.83
+    #: `speed_weight=1.0` 显式锁定：本节验的是 V 的加权和（5 − 1 − 1.86 = 2.14），
+    #: 与 speed_weight 默认值无关（2026-12-16 默认已 1.0→1.6）。
+    cfg = MeldConfig(enabled=True, meld_threshold_by_count=(0.0,) * 4,
+                     speed_weight=1.0)   # 只验加权和，门槛归零
+    ctx = MeldContext(n_melds=0, turn=0)          # route_cost = 1.86
 
-    # 默认权重全 1：V = 5 + 0 + (−1) − 1.83 = 2.17
+    # V = 5 + 0 + (−1) − 1.86 = 2.14（d_points=0，points_weight 不参与）
     d = should_meld(MeldValue(d_speed=5, d_points=0, d_safety=-1), ctx, cfg, level=0.0)
     check("正收益就鸣", d.take, True)
-    check("值对得上", round(d.score, 6), 2.17)
+    check("值对得上", round(d.score, 6), 2.14)
 
     # 同一个碰，安全权重调大就变负——设计稿 5.4 说的「一个碰三个结论」
-    cfg_safe = MeldConfig(enabled=True, safety_weight=10.0)
+    cfg_safe = MeldConfig(enabled=True, safety_weight=10.0, speed_weight=1.0)
     d2 = should_meld(MeldValue(d_speed=5, d_points=0, d_safety=-1), ctx, cfg_safe, level=0.0)
     check("安全权重大了就不鸣", d2.take, False)
 
@@ -208,9 +245,10 @@ def test_route_cost():
     #: （那个系数归零前，`open_han` 在门清候选上几乎是常数 1.93）。2026-12-11
     #: 两个因子都并进第一格、各自归零：少两个共线参数，还少一次 `yaku_parts` DFS。
     #: 第二格以后是「已经放弃期权之后再鸣」的追加价，本来就没乘那两个因子，保持原值。
-    check("五格表照抄（回归重标，第一格已并入 1.35 和 open_han 均值折扣）",
-          costs, [1.83, 1.05, 0.83, 0.59, 0.59])
-    check("门清最贵", max(costs), 1.83)
+    #: 2026-12-16 按 G1/G2 粗扫（16,000 半庄/档）第一格微移：1.83 → 1.86，其余四格不动。
+    check("五格表（回归重标；2026-12-16 第一格 1.83 → 1.86）",
+          costs, [1.86, 1.05, 0.83, 0.59, 0.59])
+    check("门清最贵", max(costs), 1.86)
     # 2026-12-08 按人类牌谱拟合的结论。原始鸣率是先升后降的（11.8% → 35.6% →
     # 28.9% → 12.5%），但那是向听分布的混杂；控制向听之后副露越多越愿意鸣。
     check("副露越多越便宜（拟合结论，不是先降后升）",
@@ -219,9 +257,9 @@ def test_route_cost():
 
     # 巡目：数据说晚巡**略贵**，和设计稿原意相反（β(turn) = −0.027）。
     decay = MeldConfig(enabled=True, route_decay_per_turn=1.01)
-    check("第 0 巡是原价", route_cost(0, 0, decay), 1.83)
+    check("第 0 巡是原价", route_cost(0, 0, decay), 1.86)
     check("第 10 巡略贵", round(route_cost(0, 10, decay), 6),
-          round(1.83 * 1.01 ** 10, 6))
+          round(1.86 * 1.01 ** 10, 6))
     check("晚巡的门清期权更贵",
           route_cost(0, 20, decay) > route_cost(0, 0, decay), True)
     # 拟合出「晚巡略贵」（β = −0.027，每巡约 0.025 V 单位），但比刻度本身的不确定度
@@ -230,14 +268,14 @@ def test_route_cost():
           route_cost(0, 18, cfg), route_cost(0, 0, cfg))
 
     # 越界索引要 clamp，不能炸
-    check("负副露数当 0", route_cost(-1, 0, cfg), 1.83)
+    check("负副露数当 0", route_cost(-1, 0, cfg), 1.86)
     check("超过 4 当 4", route_cost(9, 0, cfg), 0.59)
 
     # 有役才减免宝牌：÷ (1 + 0.17×dora)，无役时一分不减。
     check("有役 · 3 张宝牌 → ÷1.51",
-          round(route_cost(0, 0, cfg, dora=3), 6), round(1.83 / 1.51, 6))
-    check("无役 · 宝牌不减免（还是 1.83）",
-          route_cost(0, 0, cfg, dora=3, has_yaku=False), 1.83)
+          round(route_cost(0, 0, cfg, dora=3), 6), round(1.86 / 1.51, 6))
+    check("无役 · 宝牌不减免（还是 1.86）",
+          route_cost(0, 0, cfg, dora=3, has_yaku=False), 1.86)
     check("无役 · 没宝牌时两种一样",
           route_cost(0, 0, cfg, dora=0, has_yaku=False),
           route_cost(0, 0, cfg, dora=0, has_yaku=True))
@@ -248,18 +286,18 @@ def test_route_cost():
     oh = MeldConfig(enabled=True, open_han_weight=0.23)
     _zero = MeldConfig(enabled=True, open_han_weight=0.0)
     check("open_han_weight=0 → 这一项完全不参与（现在默认就是这一档）",
-          route_cost(0, 0, _zero, open_han=3.0), 1.83)
+          route_cost(0, 0, _zero, open_han=3.0), 1.86)
     check("剩 0 番时和没有这一项一样",
-          route_cost(0, 0, oh, open_han=0.0), 1.83)
+          route_cost(0, 0, oh, open_han=0.0), 1.86)
     check("剩 3 番 → ÷1.69",
-          round(route_cost(0, 0, oh, open_han=3.0), 6), round(1.83 / 1.69, 6))
+          round(route_cost(0, 0, oh, open_han=3.0), 6), round(1.86 / 1.69, 6))
     check("剩得越多越便宜",
           route_cost(0, 0, oh, open_han=2.0) > route_cost(0, 0, oh, open_han=4.0),
           True)
     #: 和宝牌是两个独立因子，都乘在分母上——同一手牌剩 3 番、有 3 张宝牌时两个都减
     check("宝牌和剩番各减各的（÷1.51 再 ÷1.69）",
           round(route_cost(0, 0, oh, dora=3, open_han=3.0), 6),
-          round(1.83 / 1.51 / 1.69, 6))
+          round(1.86 / 1.51 / 1.69, 6))
     check("副露数 2 的格子也按同一比例减",
           round(route_cost(2, 0, oh, open_han=3.0), 6), round(0.83 / 1.69, 6))
     #: **出厂值是 0**（2026-12-11 23:2x 归零）。`open_han` 在门清候选上几乎恒定
@@ -273,8 +311,8 @@ def test_route_cost():
     #: `act._meld_lost_han` 只返回 0/1，所以它和 `by_count[0]` **完全共线**，
     #: 两个数里只有乘积可识别。乘积已经并进第一格（2.0 × 1.35 = 2.7），
     #: 系数归零后默认配置**逐位等价**。下面四条把这件事钉住：
-    check("出厂值：门清那一格已并入 1.35 和 open_han 均值折扣",
-          MeldConfig().route_cost_by_count, (1.83, 1.05, 0.83, 0.59, 0.59))
+    check("出厂值：门清那一格 1.86（2026-12-16 由 1.83 微移），其余四格不动",
+          MeldConfig().route_cost_by_count, (1.86, 1.05, 0.83, 0.59, 0.59))
     #: 1.83 = 2.7 × 0.678（40 局 / 5,240 个门清候选实测的 `1/(1+0.23×O)` 均值），
     #: 取两位是 1.8306 的舍入。**所以这一轮不是逐位等价，是「统计上分不开」**：
     #: 800 种子 `1−0` 顺位 t +0.15、奖励 t −0.30、鸣牌率 0.333 vs 0.334。
@@ -299,12 +337,13 @@ def test_route_cost():
             MeldValue(d_speed=1.0),
             MeldContext(n_melds=0, turn=0, shanten_before=2,
                         dora=3, has_yaku_after=has_yaku),
-            MeldConfig(enabled=True, tenkei_bonus=0.0)).score
+            MeldConfig(enabled=True, tenkei_bonus=0.0,
+                       speed_weight=1.0)).score
     check("无役时 V 更低", _v_yaku(False) < _v_yaku(True), True)
-    #: 门清那一格 1.83 × 进度 0.50 = 0.915；有役再 ÷1.51 → 0.606
-    check("有役时 V = 1.0 − 0.606 = 0.394",
-          round(_v_yaku(True), 6), round(1.0 - 1.83 * 0.50 / 1.51, 6))
-    check("无役时 V = 1.0 − 0.915 = 0.085", round(_v_yaku(False), 6), 0.085)
+    #: 门清那一格 1.86 × 进度 0.50 = 0.93；有役再 ÷1.51 → 0.615894
+    check("有役时 V = 1.0 − 1.86×0.50/1.51",
+          round(_v_yaku(True), 6), round(1.0 - 1.86 * 0.50 / 1.51, 6))
+    check("无役时 V = 1.0 − 0.93 = 0.07", round(_v_yaku(False), 6), 0.07)
 
     # ── 进度因子：门清期权价不随手牌进度变 ──
     #: **2026-12-10 改了语义。** 原来这里是 U 形（听牌 ×1.96 最贵），依据是「人类
@@ -312,17 +351,17 @@ def test_route_cost():
     #: 判听牌鸣牌（`meld_when_tenpai=False`），那一格从没进过 V。按局收支（0.9.101），
     #: 路线成本收的是「门清期权价」，**不随当前向听变**；听牌鸣牌真正的代价是「和率
     #: 掉」，已由 `d_speed` 的负值表达。两处都收就是双罚，所以听牌对齐两向听的 0.50。
-    check("不传 shanten 就不乘（老调用方行为不变）", route_cost(0, 0, cfg), 1.83)
-    check("听牌（0 向听）→ ×0.50 = 0.915（与两向听同价）",
-          round(route_cost(0, 0, cfg, shanten=0), 6), 0.915)
-    check("一向听 → ×0.63 = 1.1529",
-          round(route_cost(0, 0, cfg, shanten=1), 6), 1.1529)
-    check("两向听 → ×0.50 = 0.915（最便宜）",
-          round(route_cost(0, 0, cfg, shanten=2), 6), 0.915)
-    check("三向听 → ×0.51 = 0.9333",
-          round(route_cost(0, 0, cfg, shanten=3), 6), 0.9333)
-    check("五向听 → ×0.86 = 1.5738",
-          round(route_cost(0, 0, cfg, shanten=5), 6), 1.5738)
+    check("不传 shanten 就不乘（老调用方行为不变）", route_cost(0, 0, cfg), 1.86)
+    check("听牌（0 向听）→ ×0.50 = 0.93（与两向听同价）",
+          round(route_cost(0, 0, cfg, shanten=0), 6), 0.93)
+    check("一向听 → ×0.63 = 1.1718",
+          round(route_cost(0, 0, cfg, shanten=1), 6), 1.1718)
+    check("两向听 → ×0.50 = 0.93（最便宜）",
+          round(route_cost(0, 0, cfg, shanten=2), 6), 0.93)
+    check("三向听 → ×0.51 = 0.9486",
+          round(route_cost(0, 0, cfg, shanten=3), 6), 0.9486)
+    check("五向听 → ×0.86 = 1.5996",
+          round(route_cost(0, 0, cfg, shanten=5), 6), 1.5996)
     check("听牌不比两向听贵（期权价不随向听变）",
           route_cost(0, 0, cfg, shanten=0) <= route_cost(0, 0, cfg, shanten=2), True)
     check("U 形只剩上端：两向听比五向听便宜",
@@ -340,9 +379,10 @@ def test_route_cost():
         return should_meld(
             MeldValue(d_speed=1.0),
             MeldContext(n_melds=0, turn=0, shanten_before=shanten),
-            MeldConfig(enabled=True, tenkei_bonus=0.0)).score
-    check("听牌时 V = 1.0 − 0.915 = 0.085", round(_v(0), 6), 0.085)
-    check("五向听时 V = 1.0 − 1.5738 = −0.5738", round(_v(5), 6), -0.5738)
+            MeldConfig(enabled=True, tenkei_bonus=0.0,
+                       speed_weight=1.0)).score
+    check("听牌时 V = 1.0 − 0.93 = 0.07", round(_v(0), 6), 0.07)
+    check("五向听时 V = 1.0 − 1.5996 = −0.5996", round(_v(5), 6), -0.5996)
     check("ctx 里的进度真的传下去了", _v(0) != _v(5), True)
 
 
@@ -355,15 +395,18 @@ def test_tenkei_gain():
     print("\n【定型修正：向听偏置，不是速度】")
     #: **显式关掉 `tenkei_winrate`**：这一段的断言验的是「bonus × 表 × decay × hold」
     #: 那条公式本身，不该被和率修正干扰。和率那一路单独验，见下面。
+    #: `speed_weight=1.0` 显式锁定：本节验 `V = d_speed + B − route_cost` 的加法
+    #: 结构（d_speed 照原刻度进 V），与 speed_weight 默认值无关（2026-12-16 已 1.6）。
     cfg = MeldConfig(enabled=True, tenkei_bonus=1.8, defend_penalty=0.0,
-                     tenkei_winrate=False)
+                     tenkei_winrate=False, speed_weight=1.0)
     tbl = cfg.tenkei_by_shanten
 
     # ── 公式：`bonus × 表[向听] × decay^turn` ──
     check("turn=0 时 decay 不起作用", round(tenkei_gain(2, 0, cfg), 6),
           round(1.8 * tbl[2], 6))
-    check("每巡乘 0.85", round(tenkei_gain(2, 2, cfg), 6),
-          round(1.8 * tbl[2] * 0.85 ** 2, 6))
+    check("每巡乘 0.77（2026-12-16 默认 0.85 → 0.77）",
+          round(tenkei_gain(2, 2, cfg), 6),
+          round(1.8 * tbl[2] * 0.77 ** 2, 6))
     check("远向听比近向听大", tenkei_gain(3, 0, cfg) > tenkei_gain(1, 0, cfg), True)
     check("越界当最后一格", tenkei_gain(9, 0, cfg), tenkei_gain(5, 0, cfg))
     check("负数当 0", tenkei_gain(-1, 0, cfg), tenkei_gain(0, 0, cfg))
@@ -465,16 +508,17 @@ def test_tenkei_gain():
                             tenkei_winrate=False)
     check("hold 短表夹到最后一格",
           round(tenkei_gain(5, 0, short_hold, advanced=False), 6), 7.0)
-    #: 默认值 2026-12-11 由用户拍板定 1.3（形状已否，只剩幅度）
-    check("默认表长度 6 且每格都是 1.3",
-          MeldConfig().tenkei_hold_bonus, (1.3,) * 6)
-    check("默认表对改良型仍是 ×1.3",
+    #: 默认值 2026-12-11 由用户拍板定 1.3（形状已否，只剩幅度）；
+    #: 2026-12-16 按 G1/G2 粗扫改为按鸣前向听分档：(1.6, 1.5, 1.4, 1.3, 1.3, 1.3)。
+    check("默认表长度 6，按鸣前向听分档：1.6/1.5/1.4/1.3/1.3/1.3",
+          MeldConfig().tenkei_hold_bonus, (1.6, 1.5, 1.4, 1.3, 1.3, 1.3))
+    check("默认表对改良型 2 向听是 ×1.4（2026-12-16 前是 1.3）",
           round(tenkei_gain(2, 0, MeldConfig(enabled=True, tenkei_bonus=1.8,
                                              tenkei_decay=1.0,
                                              tenkei_stress=0.0,
                                              tenkei_winrate=False),
                             advanced=False, before_tenpai=True), 6),
-          round(1.8 * MeldConfig().tenkei_by_shanten[2] * 1.3, 6))
+          round(1.8 * MeldConfig().tenkei_by_shanten[2] * 1.4, 6))
 
 
 def test_decouple():
@@ -698,34 +742,48 @@ def test_safety_gain():
 
 
 def test_safe_after_count():
-    print("\n【鸣完之后还有几张安全牌】")
+    print("\n【鸣完之后的安全容量（全场三家 × 威胁权重 × 危险度）】")
     from types import SimpleNamespace
 
     from mjbot.act import _safe_after_count
+    from mjbot import meld
     from mjbot.tiles import counts_of, to_id
 
-    # 座位 1 立直，打过 1m / 1p，立直后别人打过 2p
-    st = SimpleNamespace(
-        riichi=[False, True, False, False],
-        all_discards=[{0}, {0, 9}, set(), set()],
-        after_riichi=[set(), {10}, set(), set()],
-    )
+    def opp(danger, riichi=False, n_melds=0, n_discards=0):
+        return SimpleNamespace(danger=danger, riichi=riichi,
+                               n_melds=n_melds, n_discards=n_discards,
+                               dora_in_melds=0)
+
+    cfg = MeldConfig(suppress=0.0)
     c = counts_of([to_id(x) for x in ["1m", "2m", "3m", "E", "E", "5p", "2p"]])
-    # 1m 现物 1 张 + 东 2 张 + 2p 後物 1 张 = 4
-    check("现物 / 後物 / 字牌都算安全", _safe_after_count(st, 0, c), 4)
 
-    st0 = SimpleNamespace(riichi=[False] * 4, all_discards=[set()] * 4,
-                          after_riichi=[set()] * 4)
-    check("没人立直时是 0（攻的时候这个数没意义）",
-          _safe_after_count(st0, 0, c), 0)
+    # 三家立直（w=0.85）：数字牌现物（d=0）贡献整张；东（字牌）危险 d=1 时
+    # 每张无风险概率 = Π(1−0.85) = 0.003375。字牌不再一律当安全。
+    def dg(tile):
+        return 1.0 if tile >= 27 else 0.0
+    ops3 = [opp(dg, riichi=True)] * 3
+    check("三家立直：5 张现物 + 东 2 张 ×(0.15^3)",
+          round(_safe_after_count(ops3, c, cfg), 6), 5.00675)
 
-    # 两个人都立直：要对**每一个**都安全才算。两家都打过 1m，9 只有座位 1 打过
-    st2 = SimpleNamespace(
-        riichi=[False, True, True, False],
-        all_discards=[{0}, {0, 9}, {0}, set()],
-        after_riichi=[set()] * 4,
-    )
-    check("两家立直：1m 是两家现物 + 东 2 张 = 3", _safe_after_count(st2, 0, c), 3)
+    # 对全场：三家风险取并集。数字牌只对第二家危险（剩 0.15），东对前两家
+    # 危险（剩 0.15×0.15）→ 5×0.15 + 2×0.0225 = 0.795。
+    ops_mix = [opp(dg, riichi=True), opp(lambda t: 1.0, riichi=True),
+               opp(lambda t: 0.0, riichi=True)]
+    check("全场三家并集：每家风险各算（0.795）",
+          round(_safe_after_count(ops_mix, c, cfg), 6), 0.795)
+
+    # 鸣完要打一张：discard 从 counts_after 里扣掉（1m 是确定的安全牌）
+    check("扣掉要打出的 1m：4 张现物 + 东 2 张 ×(0.15^3)",
+          round(_safe_after_count(ops3, c, cfg, discard=to_id("1m")), 6),
+          4.00675)
+
+    # 门清未立直家按 threat_p 的听牌概率参与（不是旧版没人立直就返回 0，
+    # 也不是按已听牌算满）——用同一个 `_threat_of` 权重算期望。
+    quiet = opp(lambda t: 1.0, riichi=False, n_melds=0, n_discards=0)
+    w = meld._threat_of(quiet, cfg)
+    check("全场门清也参与，按听牌概率权重",
+          round(_safe_after_count([quiet] * 3, c, cfg), 9),
+          round(7 * (1.0 - w) ** 3, 9))
 
 
 def test_target_han():
@@ -756,7 +814,7 @@ def test_target_han():
     check("无役（0 番）不够 1 番要求",
           should_meld(v, replace(base, target_han=1, han_after=0), cfg).take, False)
     # 门槛在例外加分之前：破一发不能替代番数
-    trig = replace(base, target_han=3, han_after=1, on_riichi_declaration=True)
+    trig = replace(base, target_han=3, han_after=1, ippatsu_window=True)
     check("破一发的加分也翻不回来", should_meld(v, trig, cfg).take, False)
 
 
@@ -785,6 +843,67 @@ def test_d_value_weight():
     check("MeldValue().d_value 默认 0", MeldValue().d_value, 0.0)
 
 
+def test_mumyaku_factor():
+    """无役风险折算（2026-12-16 用户口径）：听牌无役清零、未听牌按进度。"""
+    print("\n【无役风险折算：速度项与定型项】")
+    #: `speed_weight=1.0` 显式锁定：本节验 factor（清零 / 按进度折算）的缩放，
+    #: 「d_speed 10 照加」「d_speed 项 = 6」都是 1.0 刻度；默认已 1.6，别混进来。
+    cfg = MeldConfig(enabled=True, meld_threshold_by_count=(0.0,) * 4,
+                     defend_penalty=0.0, speed_weight=1.0)
+    z = MeldValue()
+    #: 听牌（gives_tenpai=True）：只有 has_yaku_after 决定 factor（0 / 1）。
+    base = MeldContext(meld_kind="pon", n_melds=0, turn=0,
+                       shanten_before=1, shanten_after=0)
+    no_yaku = replace(base, gives_tenpai=True, has_yaku_after=False)
+    yaku = replace(base, gives_tenpai=True, has_yaku_after=True)
+    big = MeldValue(d_speed=10.0)
+    check("听牌无役：d_speed 10 与 0 的 score 相同（速度项清零）",
+          should_meld(big, no_yaku, cfg).score,
+          should_meld(z, no_yaku, cfg).score)
+    check("听牌无役：tenkei 也清零（score 只剩 −route_cost）",
+          round(should_meld(z, no_yaku, cfg).score, 9),
+          round(-route_cost(0, 0, cfg, shanten=1, has_yaku=False), 9))
+    check("听牌有役：d_speed 照加（10 分）",
+          round(should_meld(big, yaku, cfg).score
+                - should_meld(z, yaku, cfg).score, 9), 10.0)
+    check("听牌有役：tenkei 照加（score 高于无役）",
+          should_meld(z, yaku, cfg).score > should_meld(z, no_yaku, cfg).score,
+          True)
+
+    #: 未听牌（gives_tenpai=False）：factor = yaku_progress_after（= 1 − 风险）。
+    nb = MeldContext(meld_kind="pon", n_melds=0, turn=0,
+                     shanten_before=2, shanten_after=1)
+    c1 = replace(nb, yaku_progress_after=1.0)
+    c5 = replace(nb, yaku_progress_after=0.5)
+    c0 = replace(nb, yaku_progress_after=0.0)
+    v = MeldValue(d_speed=6.0)
+    check("未听牌：手写 ctx 不填 yaku_progress_after 与 =1.0 逐位相同",
+          should_meld(v, nb, cfg).score, should_meld(v, c1, cfg).score)
+    check("未听牌 · =1.0：d_speed 项 = 6",
+          round(should_meld(v, c1, cfg).score
+                - should_meld(z, c1, cfg).score, 9), 6.0)
+    check("未听牌 · =0.5：d_speed 项减半 = 3",
+          round(should_meld(v, c5, cfg).score
+                - should_meld(z, c5, cfg).score, 9), 3.0)
+    check("未听牌 · =0.5：tenkei 项减半",
+          round(should_meld(z, c5, cfg).score
+                - should_meld(z, c0, cfg).score, 9),
+          round(0.5 * (should_meld(z, c1, cfg).score
+                       - should_meld(z, c0, cfg).score), 9))
+    check("未听牌 · tenkei 项本身 > 0（对照不是空的）",
+          should_meld(z, c1, cfg).score > should_meld(z, c0, cfg).score, True)
+    check("未听牌 · =0.0：d_speed 项归零",
+          should_meld(v, c0, cfg).score, should_meld(z, c0, cfg).score)
+    check("未听牌 · =0.0：tenkei 也归零（score = −route_cost）",
+          round(should_meld(z, c0, cfg).score, 9),
+          round(-route_cost(0, 0, cfg, shanten=2, has_yaku=True), 9))
+    #: 默认值：新字段是 MeldConfig 的 dataclass 字段、默认 3000；
+    #: `yaku_risk_pts` 保持 4000（仍管未听牌罚分）；ctx 新字段默认 1.0。
+    check("默认 mumyaku_tenpai_pts=3000", MeldConfig().mumyaku_tenpai_pts, 3000.0)
+    check("默认 yaku_risk_pts 仍是 4000", MeldConfig().yaku_risk_pts, 4000.0)
+    check("默认 yaku_progress_after=1.0", MeldContext().yaku_progress_after, 1.0)
+
+
 if __name__ == "__main__":
     test_default_silent()
     test_defence_is_soft()
@@ -799,5 +918,6 @@ if __name__ == "__main__":
     test_safe_after_count()
     test_target_han()
     test_d_value_weight()
+    test_mumyaku_factor()
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     sys.exit(0 if fail == 0 else 1)

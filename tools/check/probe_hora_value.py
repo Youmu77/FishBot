@@ -101,7 +101,7 @@ def main() -> int:
         return 1
 
     agg: dict[tuple[str, str], list[int]] = {}
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     with cf.ProcessPoolExecutor(max_workers=workers) as ex:
         for got in ex.map(scan_file, [str(p) for p in files], chunksize=16):
             for k, v in got.items():

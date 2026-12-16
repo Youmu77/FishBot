@@ -314,7 +314,7 @@ def _hora_table(H: np.ndarray, F: np.ndarray, n_kyoku: int) -> str:
 
 def main() -> int:
     args = sys.argv[1:]
-    n, workers, out, debug, grad = 50, min(16, os.cpu_count() or 1), None, False, False
+    n, workers, out, debug, grad = 50, min(12, os.cpu_count() or 1), None, False, False
     replay: str | None = None
     i = 0
     while i < len(args):

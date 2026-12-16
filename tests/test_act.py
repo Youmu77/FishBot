@@ -462,11 +462,13 @@ def main() -> int:
     from types import SimpleNamespace
 
 
-    def lost_han_of(hand13, menzen=True, cfg=None):
+    def lost_han_of(hand13, menzen=True, cfg=None, markers=None):
         c = [0] * 34
         for x in hand13:
             c[N[x]] += 1
         st = SimpleNamespace(seat_wind=lambda s: 0, round_wind=lambda: 0)
+        if markers is not None:
+            st.dora_markers = markers
         t = SimpleNamespace(menzen=menzen, cfg=cfg or _meld.MeldConfig(),
                             counts=c, state=st, me=0)
         return _act._meld_lost_han(t)
@@ -498,11 +500,13 @@ def main() -> int:
     # 折算」，这一项是「剩番」，没有理由跟着关。
 
 
-    def open_han_of(hand13, menzen=True, cfg=None):
+    def open_han_of(hand13, menzen=True, cfg=None, markers=None):
         c = [0] * 34
         for x in hand13:
             c[N[x]] += 1
         st = SimpleNamespace(seat_wind=lambda s: 0, round_wind=lambda: 0)
+        if markers is not None:
+            st.dora_markers = markers
         t = SimpleNamespace(menzen=menzen, cfg=cfg or _meld.MeldConfig(),
                             counts=c, state=st, me=0)
         return _act._meld_open_han(t)
@@ -536,6 +540,20 @@ def main() -> int:
           open_han_of(_honi, cfg=_oh_on) > open_han_of(_plain, cfg=_oh_on), True)
     check("七对子副露后就没了，剩番里不该有那 2 番",
           open_han_of(_chiitoi, cfg=_oh_on) < open_han_of(_honi, cfg=_oh_on), True)
+
+    #: 2026-12-16 v1.0.7 并入：`_meld_lost_han` / `_meld_open_han` 把 state 的宝牌
+    #: 种类传进 `potential.lost_han_if_opened` / `open_han_if_opened` →
+    #: `_yaku_progress`（线外宝牌惩罚）。9p 指示牌 → 宝牌 1p（混一色的线外数牌）。
+    _honi_p = ["1m", "2m", "3m", "4m", "5m", "6m", "7m", "8m", "9m",
+               "1m", "1m", "E", "1p"]
+    _lost_none = lost_han_of(_honi_p, cfg=_on)
+    _open_none = open_han_of(_honi_p, cfg=_oh_on)
+    check("v1.0.7 接线：_meld_lost_han 吃 state.dora_markers（线外宝牌 1p → 丢番变小）",
+          lost_han_of(_honi_p, cfg=_on, markers=[N["9p"]]) < _lost_none, True)
+    check("v1.0.7 接线：_meld_open_han 吃 state.dora_markers（线外宝牌 1p → 剩番变小）",
+          open_han_of(_honi_p, cfg=_oh_on, markers=[N["9p"]]) < _open_none, True)
+    check("  state 缺 dora_markers 的替身 → 不传 dora（旧值不变）",
+          lost_han_of(_honi_p, cfg=_on), _lost_none)
 
     # ── planner 的门槛：见逃与立直 ──────────────────────────────
     print("\n== planner 的门槛：见逃 / 立直 ==")
@@ -744,8 +762,8 @@ def main() -> int:
                       "consumed": ["5s", "5s", "5s"]}])
     check("无役抢杠：已振听 → 不报", a6["type"], "none")
 
-    # ── 鸣完听牌但无役：不许鸣（2026-12-12 19:37，0.9.215） ──
-    print("\n== 鸣完听牌但所有和牌张都无役 ==")
+    # ── 鸣完听牌但无役：2026-12-16 用户新口径 ──
+    print("\n== 鸣完听牌但所有和牌张都无役（2026-12-16 新口径） ==")
     import mjbot.meld as _meld
 
     #: **显式装一份配置当护栏。** 0.10.1 之前 `meld_value()` 的 finally 调的是
@@ -758,20 +776,181 @@ def main() -> int:
         _meld.configure(cfg=_meld.MeldConfig(enabled=True))
         _s = open_tenpai_state()
         _s.apply(_ev)
-        check("碰完听牌无役 → 不碰", decide(_s, [_ev])["type"], "none")
+        #: **新口径**：听牌无役不再扣 `yaku_risk_pts` 满格，而是
+        #: `should_meld` 把速度项与定型项清零（`gives_tenpai=True` 且
+        #: `has_yaku_after=False` → factor=0），打点记正的形听打点
+        #: `3000 / max(1.0, 17.5 − 11) = 461.538…`。实测这一手仍不碰，但原因换了：
+        #: `V = 461.538/1000×2.4 + d_safety − route_cost ≈ −0.06 < 门槛 2.60`
+        #: （旧口径的 V=2.925 靠 `d_speed=4.515`，现在被清零）。
+        check("听牌无役 · 新口径：实测仍不碰（V≈−0.06 < 2.60）",
+              decide(_s, [_ev])["type"], "none")
 
-        #: 正例：把 `yaku_risk_pts` 关掉就回到旧行为（防「一律拒绝」也能通过）。
+        #: `yaku_risk_pts` 已不参与听牌无役：置 0 不再「回到旧行为」，结果相同。
         _meld.configure(yaku_risk_pts=0.0)
         _s2 = open_tenpai_state()
         _s2.apply(_ev)
-        check("关掉风险项 → 回到旧行为，会碰",
-              decide(_s2, [_ev])["type"], "pon")
+        check("关掉 yaku_risk_pts → 行为不变（听牌无役不扣它），仍不碰",
+              decide(_s2, [_ev])["type"], "none")
     finally:
         _meld.configure(cfg=_old)
 
+    # ── 2026-12-16 无役风险新口径：形听打点 / 速度清零 / prog 传递 ──
+    print("\n== 无役风险新口径：听牌无役的形听打点与清零 ==")
+    import mjbot.act as _act3
+    import mjbot.potential as _pot3
+
+    _orig_value3, _orig_ctx3 = _act3._meld_value, _act3._meld_ctx
+    _cap3 = {}
+
+    def _spy_value3(*a, **_k):
+        r = _orig_value3(*a, **_k)
+        _cap3["v"] = r
+        _cap3["args"] = a
+        return r
+
+    def _spy_ctx3(*a, **_k):
+        c = _orig_ctx3(*a, **_k)
+        _cap3["ctx"] = c
+        return c
+
+    _act3._meld_value, _act3._meld_ctx = _spy_value3, _spy_ctx3
+    try:
+        _meld.configure(cfg=_meld.MeldConfig(enabled=True))
+        _s3 = open_tenpai_state()
+        _s3.apply(_ev)
+        decide(_s3, [_ev])
+        _v, _has, _prog = _cap3["v"]
+        _c = _cap3["ctx"]
+        _t = _cap3["args"][0]
+        _args = _cap3["args"]
+        check("听牌无役：_meld_value 的 has_yaku=False", _has, False)
+        check("听牌无役：_meld_value 的 yaku_prog 固定 1.0", _prog, 1.0)
+        check("形听打点 = 3000 / max(1.0, yaku_turns_total − turn)（被碰 5p 无宝牌进账）",
+              round(_v.d_points, 9),
+              round(_meld.MeldConfig().mumyaku_tenpai_pts
+                    / max(1.0, _pot3.current().yaku_turns_total
+                          - _t.state.turn), 9))
+        check("  即 3000 / (17.5 − 11) = 461.538461538",
+              round(_v.d_points, 9), round(3000.0 / (17.5 - 11), 9))
+        check("ctx：gives_tenpai / has_yaku_after / yaku_progress_after",
+              (_c.gives_tenpai, _c.has_yaku_after, _c.yaku_progress_after),
+              (True, False, 1.0))
+        #: 听牌无役：`should_meld` 的 V 应等于 `d_points/1000×points_weight
+        #: + d_safety×safety_weight − route_cost + 例外加分`，**不含 d_speed 和
+        #: tenkei**（旧口径这里还会加 `d_speed=4.515` 的速度分与定型项）。
+        _bonus3 = sum(e.weight for e in _meld._triggers(_c, _t.cfg))
+        _cost3 = _meld.route_cost(
+            _c.n_melds, _c.turn, _t.cfg, dora=_c.dora, lost_han=_c.lost_han,
+            open_han=_c.open_han, shanten=_c.shanten_before,
+            has_yaku=_c.has_yaku_after, stress=_c.stress)
+        check("听牌无役：V 不含 d_speed / tenkei（只剩形听打点 − 成本 + 例外）",
+              round(_meld.should_meld(_v, _c, _t.cfg, _t.level).score, 9),
+              round(_v.d_points / 1000.0 * _t.cfg.points_weight
+                    + _v.d_safety * _t.cfg.safety_weight
+                    - _cost3
+                    - _t.cfg.chi_penalty * (_c.meld_kind == "chi")
+                    - _t.cfg.defend_penalty * _t.level + _bonus3, 9))
+        check("  V 低于门槛（没被 d_speed 4.515 顶过线）",
+              _meld.should_meld(_v, _c, _t.cfg, _t.level).score
+              < _t.cfg.meld_threshold_by_count[0], True)
+
+        #: `yaku_risk_pts` = 4000 与 = 0：听牌无役的 `_meld_yaku_gain` 输出逐位相同。
+        _g4000 = _act3._meld_yaku_gain(
+            _t, _args[1], _args[2], _args[3], _args[4], _args[5], _args[7])
+        _meld.configure(cfg=_meld.MeldConfig(enabled=True, yaku_risk_pts=0.0))
+        _s4 = open_tenpai_state()
+        _s4.apply(_ev)
+        _t0 = _act3._meld_prepare(_s4, N["5p"], _s4.my_counts())
+        _g0 = _act3._meld_yaku_gain(
+            _t0, _args[1], _args[2], _args[3], _args[4], _args[5], _args[7])
+        check("听牌无役：yaku_risk_pts=4000 与 =0 的 _meld_yaku_gain 逐位相同",
+              _g0, _g4000)
+        _cap3.clear()
+        decide(_s4, [_ev])
+        _v0, _has0, _prog0 = _cap3["v"]
+        check("   yaku_risk_pts=0：d_points 仍只有形听打点",
+              (_v0.d_points, _has0, _prog0), (_v.d_points, _has, _prog))
+        check("   且 ctx.yaku_progress_after 仍传 1.0",
+              _cap3["ctx"].yaku_progress_after, 1.0)
+    finally:
+        _act3._meld_value, _act3._meld_ctx = _orig_value3, _orig_ctx3
+        _meld.configure(cfg=_old)
+
+    # ── 2026-12-16 无役风险新口径：未听牌的 prog 传递与连续罚分 ──
+    print("\n== 无役风险新口径：未听牌按 prog 折算（罚分仍在 d_points 里） ==")
+    from dataclasses import replace as _rep3
+    from mjbot.shape import shanten as _shanten3
+
+    _H5 = ["1m", "1m", "4m", "7m", "1p", "4p", "7p",
+           "1s", "4s", "7s", "E", "E", "S"]
+    _s5 = mk(_H5)
+    _counts5 = _s5.my_counts()
+    _t5 = _act3._meld_prepare(_s5, N["1m"], _counts5)
+    _after5 = list(_counts5)
+    _after5[N["1m"]] -= 2
+    _discard5 = N["S"]
+    _ah5 = list(_after5)
+    _ah5[_discard5] -= 1
+    _after_n5 = _shanten3(_ah5, _t5.need - 1)
+    _consumed5 = [N["1m"], N["1m"]]
+    check("未听牌局面：after > 0（不走听牌那条路）", _after_n5 > 0, True)
+    _melds_now5 = list(_s5.melds[0])
+    _flat_now5 = [x for m in _melds_now5 for x in m["tiles"]]
+    _flat_after5 = _flat_now5 + [N["1m"]] + _consumed5
+    _melds_after5 = _melds_now5 + [{"kind": "pon",
+                                    "tiles": [N["1m"]] + _consumed5}]
+    _prog5 = _pot3.open_yaku_progress(
+        _ah5, _flat_after5, len(_melds_now5) + 1, _melds_after5,
+        seat_wind=_s5.seat_wind(0), round_wind=_s5.round_wind(),
+        dora=_pot3.dora_types(_s5.dora_markers), turn=_s5.turn)
+    check("构造的未听牌局面 prog 在 (0,1)：能区分 0 / 1 两档",
+          0.0 < _prog5 < 1.0, True)
+    _g5 = _act3._meld_yaku_gain(_t5, "pon", N["1m"], _after5, _discard5,
+                                _after_n5, _consumed5)
+    check("_meld_yaku_gain 返回 (has_yaku, pts, prog)：未听牌默认 has_yaku=True",
+          (_g5[0], _g5[2]), (True, _prog5))
+    #: `yaku_risk_pts=0`：罚分没有，但 prog 仍被算出来返回（不是 1.0）。
+    _t5_z = _rep3(_t5, cfg=_rep3(_t5.cfg, yaku_risk_pts=0.0))
+    _g5_z = _act3._meld_yaku_gain(_t5_z, "pon", N["1m"], _after5, _discard5,
+                                  _after_n5, _consumed5)
+    check("yaku_risk_pts=0：prog 仍返回（缩放不会失效）",
+          _g5_z[2], _prog5)
+    check("  yaku_risk_pts=0：pts 比默认高 800 点（不再扣罚分）",
+          round(_g5_z[1] - _g5[1], 9), 800.0)
+    check("罚分恰好是 yaku_risk_pts × (1 − prog) = 4000 × 0.2 = 800 点",
+          round(_g5_z[1] - _g5[1], 9),
+          round(4000.0 * (1.0 - _prog5), 9))
+    #: `potential_pts_per_point=0`：潜力分不算，但 prog 照样返回、罚分照样扣。
+    _t5_p = _rep3(_t5, cfg=_rep3(_t5.cfg, potential_pts_per_point=0.0))
+    _g5_p = _act3._meld_yaku_gain(_t5_p, "pon", N["1m"], _after5, _discard5,
+                                  _after_n5, _consumed5)
+    check("potential_pts_per_point=0：prog 仍返回",
+          _g5_p[2], _prog5)
+    check("  pts 只剩 −yaku_risk_pts×(1−prog) = −800",
+          round(_g5_p[1], 9),
+          round(-4000.0 * (1.0 - _prog5), 9))
+    #: `_meld_ctx` 把 prog 传进 ctx；`should_meld` 用它把 d_speed 项按 prog 折算。
+    _c5 = _act3._meld_ctx(
+        _t5, "pon", _after_n5, True, counts_after=_after5, han_after=-1,
+        eff_after=0, discard=_discard5, yaku_progress_after=_g5_z[2])
+    check("_meld_ctx：gives_tenpai=False / yaku_progress_after=prog",
+          (_c5.gives_tenpai, _c5.yaku_progress_after), (False, _prog5))
+    _vv5 = _meld.MeldValue(d_speed=10.0)
+    _zz5 = _meld.MeldValue()
+    _w5 = 10.0 * _t5.cfg.speed_weight * _t5.cfg.situation_gain
+    _c5_1 = _rep3(_c5, yaku_progress_after=1.0)
+    check("should_meld：d_speed 项按 prog 缩放（10 × 0.8 = 8）",
+          round(_meld.should_meld(_vv5, _c5, _t5.cfg).score
+                - _meld.should_meld(_zz5, _c5, _t5.cfg).score, 9),
+          round(_w5 * _prog5, 9))
+    check("  对照 yaku_progress_after=1.0：d_speed 项 = 10",
+          round(_meld.should_meld(_vv5, _c5_1, _t5.cfg).score
+                - _meld.should_meld(_zz5, _c5_1, _t5.cfg).score, 9),
+          round(_w5, 9))
+
     # ── 暗杠不算副露次数（2026-12-15）：MeldContext.n_melds 只数明副露 ──
     # `_meld_ctx` 原来填 `len(state.melds)`，把暗杠也算一格 → 暗杠后的下一次
-    # 吃 / 碰会走第 1 格（成本 1.05 / 门槛 1.3），应走第 0 格（1.83 / 2.6）。
+    # 吃 / 碰会走第 1 格（成本 1.05 / 门槛 1.3），应走第 0 格（1.86 / 2.6）。
     print("\n== 暗杠不算副露次数（n_melds 口径） ==")
     from types import SimpleNamespace
     import mjbot.act as _act2
@@ -800,6 +979,97 @@ def main() -> int:
         mk(["2p", "3p", "4p", "6s", "7s", "8s", "9s"], drawn="5p",
            melds=[ANKAN1M] + PON5P), "kakan", N["5p"], 0.0)
     check("_kan_try 暗杠 + 碰后加杠 ctx.n_melds = 1（暗杠不算）", _c.n_melds, 1)
+
+    # ── 2026-12-16：混全带 / 纯全带两个入参在杠与鸣牌路径上补传 ──
+    print("\n== 混全带 / 纯全带入参：杠 / 鸣牌路径传 chanta_dora / hand_red_kinds ==")
+    _cap6 = {"yv": [], "op": []}
+    _orig_yv6, _orig_op6 = _act2.yaku_value, _act2.open_yaku_progress
+
+    def _rec_yv6(*a, **kw):
+        _cap6["yv"].append(dict(kw))
+        return _orig_yv6(*a, **kw)
+
+    def _rec_op6(*a, **kw):
+        _cap6["op"].append(dict(kw))
+        return _orig_op6(*a, **kw)
+
+    #: 杠：手牌含 5p 一张（赤），首张指示牌 8m → 宝牌 9m。
+    _s6k = mk(HAND13, drawn="1m")
+    _s6k.hand_red_kinds = {N["5p"]}
+    _s6k.dora_markers = [N["8m"]]
+    try:
+        _act2.yaku_value = _rec_yv6
+        _act2.open_yaku_progress = _rec_op6
+        _act2._kan_try(_s6k, "ankan", N["1m"], 0.0)
+    finally:
+        _act2.yaku_value, _act2.open_yaku_progress = _orig_yv6, _orig_op6
+    check("杠路径：yaku_value(before13 / after) 都传 chanta_dora = 9m、hand_red_kinds = {5p}",
+          [(kw.get("chanta_dora"), kw.get("hand_red_kinds"))
+           for kw in _cap6["yv"]],
+          [(N["9m"], {N["5p"]}), (N["9m"], {N["5p"]})])
+
+    #: 加杠：手里唯一一张 5p 是赤 → 杠走之后手牌区不再含赤（按 counts 过滤为空）。
+    _cap6["yv"].clear()
+    _cap6["op"].clear()
+    _s6l = mk(["2p", "3p", "4p", "6s", "7s", "8s", "9s"], drawn="5p",
+              melds=[ANKAN1M] + PON5P)
+    _s6l.hand_red_kinds = {N["5p"]}
+    _s6l.dora_markers = [N["8m"]]
+    try:
+        _act2.yaku_value = _rec_yv6
+        _act2.open_yaku_progress = _rec_op6
+        _act2._kan_try(_s6l, "kakan", N["5p"], 0.0)
+    finally:
+        _act2.yaku_value, _act2.open_yaku_progress = _orig_yv6, _orig_op6
+    check("加杠拿走唯一一张 5p（赤）→ hand_red_kinds 过滤为空；chanta_dora 仍传 9m",
+          [(kw.get("chanta_dora"), kw.get("hand_red_kinds"))
+           for kw in _cap6["yv"]],
+          [(N["9m"], set()), (N["9m"], set())])
+
+    #: 鸣牌（碰 1m 后打 S，未听牌）：手牌含 5p 一张（赤），宝牌仍取首张指示牌 8m。
+    _H6 = ["1m", "1m", "4m", "7m", "1p", "5p", "7p",
+           "1s", "4s", "7s", "E", "E", "S"]
+    _s6m = mk(_H6)
+    _s6m.hand_red_kinds = {N["5p"]}
+    _s6m.dora_markers = [N["8m"]]
+    _counts6 = _s6m.my_counts()
+    _t6 = _act2._meld_prepare(_s6m, N["1m"], _counts6)
+    _after6 = list(_counts6)
+    _after6[N["1m"]] -= 2
+    _ah6 = list(_after6)
+    _ah6[N["S"]] -= 1
+    _after_n6 = _shanten3(_ah6, _t6.need - 1)
+    _cap6["yv"].clear()
+    _cap6["op"].clear()
+    try:
+        _act2.yaku_value = _rec_yv6
+        _act2.open_yaku_progress = _rec_op6
+        _act2._meld_yaku_gain(_t6, "pon", N["1m"], _after6, N["S"],
+                              _after_n6, [N["1m"], N["1m"]])
+    finally:
+        _act2.yaku_value, _act2.open_yaku_progress = _orig_yv6, _orig_op6
+    check("鸣牌路径：open_yaku_progress 1 次 + yaku_value 2 次都传 chanta_dora = 9m、hand_red_kinds = {5p}",
+          [(kw.get("chanta_dora"), kw.get("hand_red_kinds"))
+           for kw in _cap6["op"] + _cap6["yv"]],
+          [(N["9m"], {N["5p"]})] * 3)
+
+    #: 同一局面改打 5p（手里唯一一张赤）：after_hand 不再含 5p → 集合为空；
+    #: before（b13，鸣前 13 张）仍含赤 → 保留 {5p}。
+    _ah6b = list(_after6)
+    _ah6b[N["5p"]] -= 1
+    _after_n6b = _shanten3(_ah6b, _t6.need - 1)
+    _cap6["yv"].clear()
+    _cap6["op"].clear()
+    try:
+        _act2.yaku_value = _rec_yv6
+        _act2.open_yaku_progress = _rec_op6
+        _act2._meld_yaku_gain(_t6, "pon", N["1m"], _after6, N["5p"],
+                              _after_n6b, [N["1m"], N["1m"]])
+    finally:
+        _act2.yaku_value, _act2.open_yaku_progress = _orig_yv6, _orig_op6
+    check("打掉手里唯一一张 5p（赤）→ after_hand 的 hand_red_kinds 为空，before 仍持赤",
+          [kw.get("hand_red_kinds") for kw in _cap6["op"] + _cap6["yv"]],
+          [set(), {N["5p"]}, set()])
 
     print(f"\n{ok} 通过，{fail} 失败")
     return 1 if fail else 0

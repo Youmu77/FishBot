@@ -76,7 +76,7 @@ def summarize(rows: list[dict], label: str) -> dict:
 def main() -> int:
     argv = sys.argv[1:]
     # 先摘掉带值的选项，剩下的才按位置读。否则 `--step-out 0` 里那个 0 会被
-    # 当成并发数——结果还是对的，只是悄悄把 16 个进程变成 0 个。
+    # 当成并发数——结果还是对的，只是悄悄把并发数变成 0 个。
     rest: list[str] = []
     step_out = None
     i = 0
@@ -92,7 +92,7 @@ def main() -> int:
         rest.append(a)
         i += 1
     n = int(rest[0]) if rest and rest[0].isdigit() else 200
-    workers = int(rest[1]) if len(rest) > 1 and rest[1].isdigit() else 16
+    workers = int(rest[1]) if len(rest) > 1 and rest[1].isdigit() else 12
     seeds = [9000 + i for i in range(n)]
 
     label_b = f"B 开范围（step_out={step_out}）" if step_out is not None else "B 开范围"

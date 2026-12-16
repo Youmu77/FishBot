@@ -10,6 +10,10 @@
             − route_cost − defend_penalty × level
     鸣 ⇔ V(鸣) + 例外加分 ≥ meld_threshold（或按副露数取格）
 
+`Δspeed×speed_weight×situation_gain` 与 `tenkei` 两项同乘一个「无役风险系数」
+`factor`（2026-12-16 用户口径）：听牌有役 = 1、听牌无役 = 0、未听牌 = 可副露役
+最大进度（0~1，见 `MeldContext.yaku_progress_after`）。
+
 四个分量各回答一个问题：
 
     Δspeed      碰成刻、吃成顺，是不是真的快了（向听 / 进张）
@@ -139,13 +143,24 @@ class MeldContext:
     shanten_after: int | None = None
     #: 鸣完之后这手牌**有没有役**。`False` 的话宝牌一文不值——那种手牌根本不能和，
     #: 不能让宝牌去减免路线成本。`True` = 有役或不知道（宁可保守，不少收）。
+    #:
+    #: **2026-12-16 用户口径**：`gives_tenpai=True` 且这里为 `False`（副露后确定
+    #: 无役听牌）时，`should_meld` 把速度项与定型项清零；`gives_tenpai=False` 且这里
+    #: 为 `False` 时，速度与定型按 `yaku_progress_after`（可副露役进度）折算。
+    #: 手写 ctx 不填 `yaku_progress_after`（默认 1.0）时未听牌行为不变。
     has_yaku_after: bool = True
     #: 巡目。
     turn: int = 0
     #: 牌山还剩多少张。
     tiles_left: int = 70
-    #: 这张是不是立直宣言牌。是的话鸣掉就能消一发。
-    on_riichi_declaration: bool = False
+    #: 破一发的启动条件：**当前有立直家的一发仍有效**（完整一发窗口）。
+    #: 立直宣言牌打出时开启；该立直家下一次摸牌或任何吃碰杠发生时清除
+    #: （`state.ippatsu_live`，2026-12-16）。旧字段 `on_riichi_declaration`
+    #: 只认「鸣的是宣言牌那一张」，已被本字段取代。
+    ippatsu_window: bool = False
+    #: 错海底的启动条件：**若不副露、按当前摸牌顺序，海底牌将由立直家摸**。
+    #: 由 `act._haitei_to_riichi` 按 `wall_left` 与座位顺序算（2026-12-16）。
+    haitei_riichi: bool = False
     #: 自己手上（含副露）有几张宝牌。用来减免路线成本。
     dora: int = 0
     #: 这次副露会失去几番。立直 1 番是必失的，平和/一杯口/三色/一通/全带另算
@@ -168,15 +183,30 @@ class MeldContext:
     #: β(lost_han) = +0.100、β(open_han) = +0.989——**前者否掉了成本用法，
     #: 后者是这一项的依据**（`开发记录.md` 0.9.50）。
     open_han: float = 0.0
-    #: 鸣了之后能不能听牌。
+    #: 鸣了之后能不能听牌。**2026-12-16 起它还决定无役风险系数走哪条路**：
+    #: 听牌 → 只看 `has_yaku_after`（有役 1 / 无役 0，速度与定型清零）；
+    #: 未听牌 → 速度与定型按 `yaku_progress_after`（可副露役进度）折算。
     gives_tenpai: bool = False
+    #: 鸣后**未听牌**时，这手牌在「可副露役」里的最大进度（0~1，
+    #: `potential.open_yaku_progress`）。2026-12-16 用户口径：未听牌且存在
+    #: 无役风险时，速度项与定型项按「1 − 风险」折算；风险 = `1 − 进度`，
+    #: 所以 `should_meld` 直接乘这个进度。`1.0` = 无风险 / 不适用（默认：
+    #: 手写 ctx、杠路径）。
+    #:
+    #: 听牌那条路不看它：听牌有役照常（系数 1），听牌无役直接清零（系数 0，
+    #: 另由 `act._meld_yaku_gain` 记一笔正的形听打点）。
+    yaku_progress_after: float = 1.0
     #: **杠专用**：杠之前 / 之后的有效牌剩余枚数。吃碰那一路不用这两个字段
     #: （它的进张数在 `_MeldTry` 里传递，不走 `MeldContext`）。
     #: 留着是为了让 `probe_kan_trace.py` 能直接读到，不用重算一遍。
     eff_before: int = 0
     eff_after: int = 0
-    #: 鸣了之后再打掉一张，手里还剩几张对**当前威胁最大的那家**安全的牌。
-    n_safe_after: int = 0
+    #: 鸣了之后**再打出一张**，手里还剩多少「安全容量」（0 ~ 张数）。
+    #: 2026-12-16 起按**全场三家**算：每张牌的放铳危险度 `OppView.danger`
+    #: （数字牌按牌种 × 筋 × 巡目；字牌按 m=已见 + 自己手牌、n=自己手牌 查
+    #: `honor_danger`），乘各家的听牌概率权重（`_threat_weights`，含 `threat_p`），
+    #: 牌级风险取并集。旧口径只数已立直家的现物 / 後物、字牌一律当安全。
+    n_safe_after: float = 0.0
     #: 本局至少要几番。**0 = 没要求**，不是「要零番」。
     #:
     #: 设计稿 8.3：确定是最后一局时门槛是硬的——见逃、立直、副露都拿它判，
@@ -223,7 +253,13 @@ class MeldConfig:
     enabled: bool = True
 
     # ── 三维权重 ──
-    speed_weight: float = 1.0
+    #: **2026-12-16 重标默认 1.6**（原 1.0）。依据 16 档扫参
+    #: （`测试报告/lead-2026-12-16-speed_weight-扫描.md`，16 档 × 8,000 座位场
+    #: = 32,000 半庄）：#6~#15 之间无显著差异；#0~#4（0.2~0.8）剔除，
+    #: #5（0.9）略差可作风格层候选；#5 / #14（2.0）/ #15（2.5）作低优先级标定
+    #: 范围。取平台中段 **1.6 为轴/默认**；线上每半庄按 N(1.6, 0.15) 削平到
+    #: [1.3, 1.9] 抽样（见 `tools/live/riichi_bot.py`）。
+    speed_weight: float = 1.6
     #: **场况增益**（planner 的 `_s`），乘在 `d_speed` 和 `tenkei` 上。
     #:
     #: 2026-12-12 从 `speed_weight` 里拆出来（0.9.197）。在此之前
@@ -249,7 +285,8 @@ class MeldConfig:
     #: 0.9.100 扫过 1.0 / 2.5 / 5 / 10 / 15 / 30 / 60：**2.5 那一档是局收支归一的
     #: 位置**，顺位与 1.0 不分（t 0.53）；再往上单调伤顺位。所以 2.0 落在
     #: 「归一但不超过」的区间里，是安全的基线。
-    points_weight: float = 2.0
+    #: 2026-12-16 用户按 G1/G2 粗扫（16,000 半庄/档）改默认：2.0 → 2.4，低/高两档行为响应强但结果两头略差、无显著差异，向偏高微移。
+    points_weight: float = 2.4
     safety_weight: float = 1.0
 
     #: **期望点数差的权重**（2026-12-14）。0 = 关（默认），行为逐位不变。
@@ -319,7 +356,8 @@ class MeldConfig:
     #: 顺位 −0.034（t −1.53）、奖励 +2.0（t +1.70）：**方向偏好、但不显著**，
     #: 而且满 1 掉到 20.3%（带宽下沿）。要不要往那个方向走是 `by_count[0]`
     #: 绝对量级的事，留给 `task-8`，不该在这里顺手做掉。
-    route_cost_by_count: tuple[float, ...] = (1.83, 1.05, 0.83, 0.59, 0.59)
+    #: 2026-12-16 用户按 G1/G2 粗扫（16,000 半庄/档）改默认：第一格 1.83 → 1.86（其余四格不动），门清第一格微移。
+    route_cost_by_count: tuple[float, ...] = (1.86, 1.05, 0.83, 0.59, 0.59)
     #: 巡目因子，每过一巡乘一次。`1.0` = 不随巡目变化。
     #:
     #: **拟合出来是「晚巡略贵」**（原始鸣率 1–4 巡 19.4% 一路降到 13 巡以后的
@@ -533,7 +571,8 @@ class MeldConfig:
     #: **除数是 147，不是 125。** 125 是我中途按「1.18×」试算的一个数，从没真正
     #: 生效过；按它缩会连上一轮的标定一起推翻。这类「拿一个不存在的中间值当
     #: 基准」的错误，写下来提醒：改系数前先 `grep` 出当前生效的那个数。
-    potential_pts_per_point: float = 126.0
+    #: 2026-12-16 用户按 G1/G2 粗扫（16,000 半庄/档）改默认：126.0 → 63.0，潜力分折半。
+    potential_pts_per_point: float = 63.0
     #: 「鸣后没听牌」时，**无役风险**折成点数的系数（2026-12-12，0.9.210）。
     #:
     #: 风险刻度 = `1 − 可副露役最大进度`（`potential.open_yaku_progress`，
@@ -560,7 +599,23 @@ class MeldConfig:
     #: （`5000 − 0` 最接近，顺位 t −1.52 / 奖励 t +1.77），分不出平台。
     #: 这个量级本来也不会带来显著差异，所以不追顶点：取 4000，风险 1.0 =
     #: −0.72 V，落在 5000 那档附近。
+    #:
+    #: **2026-12-16 用户口径起「听牌无役」不再扣它**：那一档改用
+    #: `mumyaku_tenpai_pts` 记一笔**正的形听打点**，并把速度项 / 定型项清零。
+    #: `yaku_risk_pts` 只用于**未听牌**的连续风险罚分：
+    #: `yaku_pts -= yaku_risk_pts × (1 − 可副露役进度)`，同一份进度同时把
+    #: 速度项与定型项按 `进度` 折算。
     yaku_risk_pts: float = 4000.0
+    #: **副露后确定无役听牌时的「形听打点」分子**（2026-12-16 用户口径）。
+    #:
+    #: 鸣完听牌、但所有和牌张都无役（`_yaku_after_tenpai` 给 `has_yaku=False`）时，
+    #: 打点项 `yaku_pts` 记**正的**
+    #: `mumyaku_tenpai_pts / max(1.0, 剩余巡目)`，其中
+    #: 剩余巡目 = `potential.current().yaku_turns_total − state.turn`（默认 17.5 − 巡目），
+    #: 下限 clamp 到 `1.0`。**替换**旧的「听牌无役满格扣 `yaku_risk_pts`」。
+    #: 同时 `should_meld` 把速度项与定型项清零（听牌无役 = 不能和，速度/定型不算收益）。
+    #: `0` = 这项打点不给。
+    mumyaku_tenpai_pts: float = 3000.0
     #: 潜力分那一块**只收惩罚、不送奖励**（2026-12-10 起）。这是负值的缩放，
     #: **默认 1.0 还没标定过强度**。
     #:
@@ -846,7 +901,8 @@ class MeldConfig:
     #:
     #: **空元组 = 不生效**（乘 1.0），和 `tenkei_by_shanten` 空表返回 0 不同——那一族
     #: 空表等于「没有变量」，这一族空表等于「没有增益」，不能把 tenkei 整个乘成 0。
-    tenkei_hold_bonus: tuple[float, ...] = (1.3, 1.3, 1.3, 1.3, 1.3, 1.3)
+    #: 2026-12-16 用户按 G1/G2 粗扫（16,000 半庄/档）改默认：(1.3,)*6 → (1.6, 1.5, 1.4, 1.3, 1.3, 1.3)，按鸣前向听分档向高值偏移（下标 0/1/2 向听 1.6/1.5/1.4，3 向听及以上 1.3）。
+    tenkei_hold_bonus: tuple[float, ...] = (1.6, 1.5, 1.4, 1.3, 1.3, 1.3)
     #: 定型收益被场况危险度压掉多少。`0` = 不生效。
     #:
     #: `tenkei × (1 − tenkei_stress × stress)`，`stress` 是 `meld.stress_of`
@@ -863,7 +919,8 @@ class MeldConfig:
     #:
     #: 网格扫描：decay=1.0（不衰减）时误鸣冲到 52.5%，0.85 时 F1 最好（0.7023）。
     #: **衰减不是装饰，是这一项能不能用的前提**——早巡值钱、晚巡不值。
-    tenkei_decay: float = 0.85
+    #: 2026-12-16 用户按 G1/G2 粗扫（16,000 半庄/档）改默认：0.85 → 0.77，向衰减快偏移。
+    tenkei_decay: float = 0.77
     #: **定型收益乘不乘和率。2026-12-11 22:2x 起默认开。**
     #:
     #: 关掉 = 退回「不乘和率 + `meld_threshold = 4.09`」那套旧基线（两者必须成对）。
@@ -956,18 +1013,20 @@ class MeldConfig:
     #: 碰役牌本身成 1 番；碰别的对子常常是「手牌变短、役却没多」，白亏速度。
     pon_requires_yakuhai: bool = False
 
-    # ── 三条破坏对手的例外（独立通道，不混进 V(鸣)）──
-    #: 立直宣言牌上鸣掉，消一发。0 = 不认这条。
+    # ── 三条破坏对手的例外（独立通道，只给吃碰的副露，不混进 V(鸣)）──
+    #: 破一发：立直家一发巡内鸣牌，额外加的倾向。0 = 不认这条。
     ippatsu_break_bonus: float = 0.0
-    #: 牌山剩 `steal_last_tiles` 张以内时鸣牌，跳过立直家那一摸。0 = 不认。
+    #: 错海底：牌山剩 `steal_last_tiles` 张以内、若不副露海底将由立直家摸，
+    #: 此时鸣牌额外加的倾向。0 = 不认。
     steal_last_bonus: float = 0.0
-    #: 剩几张以内算「将尽」。1 = 只剩海底那一张才算。
-    steal_last_tiles: int = 1
-    #: 临近流局鸣了能听牌、余牌还安全，免得交不听罚符。0 = 不认。
+    #: 剩几张以内算「将尽」。**2026-12-16 用户定：≤ 8 张**（原默认 1）。
+    steal_last_tiles: int = 8
+    #: 形听：流局在即、鸣后能听牌且余下安全容量够，额外加的倾向。0 = 不认。
     late_tenpai_bonus: float = 0.0
     #: 剩几张以内算「临近流局」。默认 12（牌山一成半左右）。
     late_tenpai_tiles: int = 12
-    #: 形听要求鸣完之后手上至少还剩几张安牌。0 = 不要求。
+    #: 形听要求鸣完打一张后，手上至少还剩多少「安全容量」（`n_safe_after`，
+    #: 全场口径，0~张数）。0 = 不要求。
     late_tenpai_safe_min: int = 0
 
     # ── 暗杠 / 加杠（2026-12-08 夜接进 V）──
@@ -1629,19 +1688,28 @@ def _triggers(ctx: MeldContext, cfg: MeldConfig) -> list[Evidence]:
 
     **不是唯一的翻案路径。** 它们只是额外加分——防守时 `V(鸣)` 被压低之后，
     靠 `Δspeed` / `Δpoints` 大（吃 dora、骗手）同样能翻得过来。
+
+    **只给吃碰（`route_free=False`）。** 暗杠 / 加杠走杠自己的判据
+    （`route_free=True`），不吃这三条 bonus（2026-12-16 明确）。
     """
     out: list[Evidence] = []
-    if ctx.on_riichi_declaration and cfg.ippatsu_break_bonus:
-        out.append(Evidence("消一发", cfg.ippatsu_break_bonus))
-    if ctx.tiles_left <= cfg.steal_last_tiles and cfg.steal_last_bonus:
-        out.append(Evidence(f"抢海底（剩 {ctx.tiles_left} 张）",
+    if ctx.route_free:
+        return out
+    #: 2026-12-16 用户口径：完整一发窗口（任一立直家的一发仍有效）。
+    if ctx.ippatsu_window and cfg.ippatsu_break_bonus:
+        out.append(Evidence("破一发（一发巡内）", cfg.ippatsu_break_bonus))
+    #: 2026-12-16 用户口径：牌山剩 ≤ `steal_last_tiles`（默认 8）张，且若不
+    #: 副露、按当前摸牌顺序海底将由立直家摸。`haitei_riichi` 已含归属判断。
+    if (ctx.tiles_left <= cfg.steal_last_tiles and ctx.haitei_riichi
+            and cfg.steal_last_bonus):
+        out.append(Evidence(f"错海底（剩 {ctx.tiles_left} 张，海底归立直家）",
                             cfg.steal_last_bonus))
     if (cfg.late_tenpai_bonus
             and ctx.gives_tenpai
             and ctx.tiles_left <= cfg.late_tenpai_tiles
             and ctx.n_safe_after >= cfg.late_tenpai_safe_min):
         out.append(Evidence(
-            f"形听（剩 {ctx.tiles_left} 张，余安牌 {ctx.n_safe_after}）",
+            f"形听（剩 {ctx.tiles_left} 张，安全容量 {ctx.n_safe_after:.2f}）",
             cfg.late_tenpai_bonus))
     return out
 
@@ -2316,7 +2384,12 @@ def should_meld(v: MeldValue, ctx: MeldContext,
     `level` 是 `Scope` 那边的档位（0.0 全攻 → 1.0 全守）。它进公式的方式是
     **扣分，不是否决**：
 
-        V(鸣) = Δspeed×w + Δpoints×w + Δsafety×w − route_cost − defend_penalty×level
+        V(鸣) = Δspeed×w×factor + Δpoints×w + Δsafety×w
+                − route_cost − defend_penalty×level + tenkei×factor
+
+    `factor` 是**无役风险系数**（2026-12-16 用户口径）：听牌有役 = 1、听牌无役 = 0
+    （速度与定型清零）、未听牌 = `ctx.yaku_progress_after`（可副露役最大进度 = 1 − 风险）。
+    其余项（打点 / 安全 / 成本 / 惩罚 / 例外加分）都不受它影响。
 
     守的时候 V 被压到 0 以下，一般就不鸣了——但这是「划不来」，不是「不许」。
     副露手牌吃个 dora 提打点、吃 5 听 5 这种骗手，`Δspeed` / `Δpoints` 够大时照样
@@ -2366,13 +2439,27 @@ def should_meld(v: MeldValue, ctx: MeldContext,
                            or ctx.shanten_before > 0),
         ) * cfg.tenkei_weight * cfg.situation_gain
 
-    raw = (v.d_speed * cfg.speed_weight * cfg.situation_gain
+    #: **无役风险系数（2026-12-16 用户口径）**：
+    #:
+    #: - 听牌（`gives_tenpai`）：有役 → 1；无役 → 0（速度与定型两项清零，
+    #:   听牌无役的形听打点由 `act._meld_yaku_gain` 单独记一笔正的 d_points）。
+    #: - 未听牌：`factor = 可副露役最大进度`（= 1 − 无役风险），速度与定型按它折算。
+    #: - 手写 ctx 不填 `yaku_progress_after`（默认 1.0）、杠路径（`has_yaku_after=True`）
+    #:   都取 1.0 → 逐位不变。
+    #:
+    #: 只乘 `d_speed × speed_weight × situation_gain` 与 `tenkei`；其余项不动。
+    if ctx.gives_tenpai:
+        factor = 1.0 if ctx.has_yaku_after else 0.0
+    else:
+        factor = min(1.0, max(0.0, ctx.yaku_progress_after))
+
+    raw = (v.d_speed * cfg.speed_weight * cfg.situation_gain * factor
              + v.d_points / cfg.points_per_unit * cfg.points_weight
              + v.d_value / cfg.points_per_unit * cfg.value_weight
              + v.d_safety * cfg.safety_weight
              - cost
              - penalty
-             + tenkei)
+             + tenkei * factor)
     if ctx.meld_kind == "chi":
         raw -= cfg.chi_penalty
 

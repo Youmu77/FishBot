@@ -24,13 +24,14 @@ TURN_WEIGHT = 0.3（全量二项 logistic 的剖面似然；约 77% 通过组数
 
 `HONOR[(kind, m, n)]`：kind 是 `tile_kind(tile, 自风, 场风)`（11 客风 12 自风 13 场风
 14 连风 15 三元）；m = 已出现枚数（全场可见 + 自己手牌），n = 自己手牌里的枚数。
-字牌没有筋，不进 z；m=4 的格实测就是 0，原样保留。
+字牌没有筋，不进 z；HONOR 的 m=4 格除三元 (kind=15, m=4, n=3)=0.001 外实测为 0，原始值原样保留。
+生效口径：`honor_danger` 对 m=4 一律暂记为 0（只点国士；待读牌模块设计完成后调整，见 `待办事项.md`）。
 
 ## 归一化
 
 原始值 = 实测放铳率 × 10（1.28 ↔ 12.8%，同旧锚）。
 `danger_of` / `honor_danger` 一律 `min(CAP, 原始值 / NORM)`，**CAP = 2.0**
-（沿用旧 cap：25.6% 以上都按 2.0 计）。
+（沿用旧 cap：25.6% 以上都按 2.0 计）；`honor_danger` 对 m=4 例外，一律暂记 0（见上）。
 """
 from __future__ import annotations
 
@@ -161,9 +162,14 @@ def honor_danger(kind: int, m: int, n: int) -> float:
     """字牌归一化危险度。`m` 已出现枚（含自己手牌）、`n` 自己手牌枚。
 
     查不到的组合返回 0；`m > 4` 按 4 算（理论上不可能）。
+    `m == 4` 一律暂记为 0（全见、只可能点国士无双；读牌模块还没设计，
+    待读牌模块设计完成后调整，见 `待办事项.md`）；`HONOR` 里 m=4 的拟合原始值
+    原样保留，仅原始值表展示，生效口径不走表。
     """
     if m < 1 or n < 1:
         return 0.0
     m = min(4, m)
+    if m == 4:
+        return 0.0
     n = min(m, n)
     return min(CAP, max(0.0, HONOR.get((kind, m, n), 0.0) / NORM))

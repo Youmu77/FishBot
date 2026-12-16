@@ -248,7 +248,7 @@ def main() -> int:
     n = int(pos[0]) if pos else 100
     base = int(os.environ.get("MJ_SEED_BASE", "9700"))
     step = int(os.environ.get("MJ_SEED_STEP", "37"))
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     tail = ""
     if overrides:
         tail = "，覆盖 " + ", ".join(f"{k}={v}" for k, v in overrides.items())

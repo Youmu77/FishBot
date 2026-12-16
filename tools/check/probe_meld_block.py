@@ -51,8 +51,8 @@ potn: Counter = Counter()
 
 
 def yaku_gain(t, kind, win_tile, after_counts, discard, after, consumed):
-    has_yaku, yaku_pts = _orig_yaku(t, kind, win_tile, after_counts,
-                                    discard, after, consumed)
+    has_yaku, yaku_pts, yaku_prog = _orig_yaku(
+        t, kind, win_tile, after_counts, discard, after, consumed)
     k = len(t.state.melds[t.me])
     if after > 0 and t.cfg.potential_pts_per_point:
         from mjbot.potential import yaku_value as _yv
@@ -79,7 +79,7 @@ def yaku_gain(t, kind, win_tile, after_counts, discard, after, consumed):
         na = max(1, 4 - (len(melds_now) + 1))
         cells[5] += (va / na - vb / nb) * t.cfg.potential_pts_per_point
         potn[k] += 1
-    return has_yaku, yaku_pts
+    return has_yaku, yaku_pts, yaku_prog
 
 
 def prepare(state, tile, counts):
@@ -100,15 +100,15 @@ def accept(t, kind, win_tile, after_counts, banned, consumed):
 
 
 def value(t, kind, win_tile, after_counts, discard, after, eff, consumed):
-    v, has_yaku = _orig_value(t, kind, win_tile, after_counts, discard, after,
-                              eff, consumed)
+    v, has_yaku, yaku_prog = _orig_value(t, kind, win_tile, after_counts,
+                                          discard, after, eff, consumed)
     k = len(t.state.melds[t.me])
     cells = vsum[k]
     cells[0] += v.d_speed
     cells[1] += v.d_points
     cells[2] += v.d_safety
     vcnt[k] += 1
-    return v, has_yaku
+    return v, has_yaku, yaku_prog
 
 
 def main() -> int:

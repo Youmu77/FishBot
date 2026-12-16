@@ -139,7 +139,8 @@ def main() -> int:
 
     from run_env import SEED_STRIDE
 
-    workers = min(16, os.cpu_count() or 1)
+    #: 默认 12 个 worker（2026-12-16 用户定）；`MJ_WORKERS` 可覆盖。
+    workers = int(os.environ.get("MJ_WORKERS") or min(12, os.cpu_count() or 1))
     print(f"{my_name} 一个座位 vs 三个 {baseline_name}，{n} 半庄，{workers} 个进程……"
           f"（{time.strftime('%Y-%m-%d %H:%M')} 开始）")
 

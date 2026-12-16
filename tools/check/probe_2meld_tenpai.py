@@ -115,7 +115,7 @@ def main() -> int:
     n_games = int(sys.argv[1]) if len(sys.argv) > 1 else 48
     th = float(sys.argv[2]) if len(sys.argv) > 2 else THRESHOLD
     seeds = [6000 + i for i in range(n_games)]
-    workers = min(16, n_games, os.cpu_count() or 1)
+    workers = min(12, n_games, os.cpu_count() or 1)
     print(f"{n_games} 场（seed {seeds[0]}~{seeds[-1]}），门槛 V ≥ {th}，{workers} 进程\n")
 
     agg = {"seats2": 0, "seats2_untenpai": 0, "snaps2": 0, "un2": 0}

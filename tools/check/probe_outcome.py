@@ -72,7 +72,7 @@ def main() -> int:
     if bot:
         args.remove("--bot")
     n = int(args[0]) if args else (200 if bot else 0)
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
 
     if bot:
         from seeds import seeds as _seeds

@@ -92,7 +92,7 @@ def _minus(counts, t):
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200
     seeds = [7000 + i for i in range(n)]
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     print(f"{n} 场，{workers} 个进程……")
 
     rows: list[tuple[int, bool]] = []

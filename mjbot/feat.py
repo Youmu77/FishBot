@@ -49,7 +49,7 @@ from .danger import (HALF5 as _HALF5, HALF_IN as _HALF_IN,
                      honor_danger)
 from .planner import rank_of as _rank_of
 from .potential import (YAKU_KEYS, current as _potential_current,
-                         dora_types, yaku_parts)
+                         dora_types, yaku_parts, yaku_total)
 from .rule import (DiscardOption, choose_from_options,
                    current as _rule_current, dora_set,
                    effective_tiles, kind_n, next_tile, tile_kind)
@@ -166,7 +166,8 @@ class OppView:
     round_wind: int | None = None
 
     #: 34 维「全场可见张数」（`GameState.all_seen()`，不含自己手牌）与
-    #: 自己手牌张数。字牌危险度按 (m = seen + own, n = own) 查 `danger.HONOR`。
+    #: 自己手牌张数。字牌危险度按 (m = seen + own, n = own) 经 `danger.honor_danger` 查表
+    #: （m=4 暂记 0；`danger.HONOR` 只作原始值表/拟合展示）。
     seen: tuple[int, ...] = ()
     own: tuple[int, ...] = ()
 
@@ -221,8 +222,9 @@ class OppView:
         数字牌：`danger.CURVES[(牌种, 筋状态)]`，位置参数
         `z = n_suji_passed + TURN_WEIGHT × n_dahai`。筋状态有无筋、一筋、
         半筋·外侧通过（4 的 1-4 / 6 的 6-9）、半筋·内侧通过、半筋 5（合并）。
-        字牌：`danger.HONOR[(tile_kind(自风, 场风), m, n)]`，其中
-        m = 已出现枚（`seen` + 自己手牌 `own`）、n = 自己手牌枚数；不进 z。
+        字牌：经 `danger.honor_danger(tile_kind(自风, 场风), m, n)` 查表，其中
+        m = 已出现枚（`seen` + 自己手牌 `own`）、n = 自己手牌枚数；不进 z；
+        m=4 暂记 0（`danger.HONOR` 只作原始值表/拟合展示）。
 
         现物、或他立直后别人打过的（後物）→ 0。
         """
@@ -434,10 +436,11 @@ def _discard_options(state, counts: list[int], seen: list[int],
         # 断幺 / 役牌 / 混一色三项都要，役牌还得分场风自风，所以得把风位和
         # 副露组数一起传进去——只给平铺的牌列表分不出「还剩几个面子要做」。
         #:
-        #: **0.9.129：一次 `yaku_parts` 同时拿总和与 24 个分项。** `yaku_value` 本来
-        #: 就是 `sum(yaku_parts) × scale`，所以这里**不增加调用次数**，数值逐位相同
-        #: （`scale` 那一步照抄 `yaku_value` 的实现）。分项给条件 logit 拆项标定用，
-        #: 作为旁路字段 `yaku_split` 带出去；`score_option` 只读 `yaku` 总和。
+        #: **0.9.129：一次 `yaku_parts` 同时拿总分与 24 个分项。** `yaku_value` 是
+        #: `yaku_total(yaku_parts) × scale`，这里同样用 `yaku_total`（值相同、不增加
+        #: 调用次数；`scale` 那一步照抄 `yaku_value` 的实现）。2026-12-16 起
+        #: `yaku_total` 是国士 / 七对子 / 一般型之和三路线取高（互斥）。分项给条件
+        #: logit 拆项标定用，作为旁路字段 `yaku_split` 带出去；`score_option` 只读 `yaku` 总和。
         #: 混全带 / 纯全带新算法只看**开局第一张表宝**；赤五只看手牌区（打掉这张之后）。
         _chanta_dora = (dora_from(state.dora_markers[0])
                         if state.dora_markers else None)
@@ -451,7 +454,7 @@ def _discard_options(state, counts: list[int], seen: list[int],
                          turn=getattr(state, "turn", 0),
                          chanta_dora=_chanta_dora,
                          hand_red_kinds=_red_after)
-        _total = sum(_yp.values())
+        _total = yaku_total(_yp)
         _pscale = _potential_current().scale
         yak = _total if _pscale == 1.0 else _total * _pscale
         yak_split = tuple(_yp[k] for k in YAKU_KEYS)
@@ -629,19 +632,6 @@ def wall_left(state) -> int:
     `70 − n_tsumo` 和引擎的 `len(env.wall) − 14` **100% 一致**。
     """
     return max(0, 70 - state.n_tsumo)
-
-
-#: 杠对可摸牌山的影响，**还没算进来**。
-#:
-#: 按规则：开杠时岭上牌从王牌取，原本的海底牌补进王牌，王牌恒 14 张，
-#: 所以可摸牌山应该 −1。但拿 `env.wall` 对拍（`tools/check/probe_wall_left.py`）
-#: 发现加上 `− 杠次数` 之后一致率从 84.9% 掉到 77.1%——说明 riichienv 那边
-#: `len(wall)` 的记账方式和这个模型对不上（可能是翻出的宝牌指示牌不算在
-#: wall 里，杠一次 wall 少 2 张）。
-#:
-#: 暂时不减。代价是杠过的局里这个数偏大 1~3 张，而它现在只喂给
-#: 「立直要剩 ≥4」和「抢海底」两个判据，阈值本身有余量。
-#: 要彻底准，得先把 wall 的记账方式搞清楚，或者绕开推算直接数牌。
 
 
 def _table_view(state) -> TableView:

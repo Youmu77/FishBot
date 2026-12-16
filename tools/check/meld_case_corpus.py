@@ -136,7 +136,7 @@ def _run_chunk(seeds: list[int]):
 def main() -> int:
     man = json.loads((ROOT / '牌谱' / '自对抗-all-1000' / 'manifest.json').read_text(encoding='utf-8'))
     seeds = list(man['seeds'])
-    n_workers = 16
+    n_workers = 12
     chunks = [seeds[i:i + 25] for i in range(0, len(seeds), 25)]
     t0 = time.time()
     all_rows: list[dict] = []

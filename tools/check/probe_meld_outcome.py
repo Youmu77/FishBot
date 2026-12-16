@@ -269,7 +269,7 @@ def main() -> int:
         vs_simple = True
         args.remove("--vs-simple")
     n = int(args[0]) if args else (400 if (bot or vs_simple) else 0)
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
 
     if bot or vs_simple:
         from seeds import seeds as _seeds

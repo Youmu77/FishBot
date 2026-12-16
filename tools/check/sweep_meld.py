@@ -52,7 +52,7 @@ sys.path.insert(0, str(ROOT / "tools" / "check"))
 import run_env                                             # noqa: E402
 from seeds import SEED_BASE, SEED_STEP                     # noqa: E402
 
-WORKERS = 16
+WORKERS = 12
 
 
 def _one(seed: int) -> dict:

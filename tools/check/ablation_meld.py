@@ -84,7 +84,7 @@ def main() -> int:
 
     seed_list = _seeds(seed_base, n_seeds)
     jobs = [(ci, seed) for ci in range(len(CONFIGS)) for seed in seed_list]
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     print(f"{len(CONFIGS)} 个版本 × {n_seeds} 个种子 × {SEATS} 个座位 = "
           f"{len(CONFIGS) * n_seeds * SEATS} 局，{workers} 个进程……")
 

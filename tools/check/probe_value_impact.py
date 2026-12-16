@@ -128,7 +128,7 @@ def main() -> int:
     VA = float(pos[1]) if len(pos) > 1 else 0.1
     VB = float(pos[2]) if len(pos) > 2 else 4.5
     master = None
-    workers = 16
+    workers = 12
     for i, a in enumerate(argv):
         if a == "--master" and i + 1 < len(argv):
             master = int(argv[i + 1])

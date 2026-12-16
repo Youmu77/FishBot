@@ -160,7 +160,7 @@ def main() -> int:
     if len(seeds) < n:
         n = len(seeds)
 
-    workers = min(16, os.cpu_count() or 1)
+    workers = min(12, os.cpu_count() or 1)
     out: list[str] = []
 
     def say(s: str = "") -> None:

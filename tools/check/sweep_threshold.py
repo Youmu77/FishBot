@@ -104,7 +104,7 @@ def main() -> int:
     n_games = int(sys.argv[1]) if len(sys.argv) > 1 else 24
     seeds = [6000 + i for i in range(n_games)]
     cores = os.cpu_count() or 1
-    workers = min(16, n_games, cores)
+    workers = min(12, n_games, cores)
     print(f"每组 {n_games} 场（seed {seeds[0]}~{seeds[-1]}），{workers} 个进程")
     print(f"人类参照：每局 {HUMAN_PER_GAME} 次鸣牌\n")
 

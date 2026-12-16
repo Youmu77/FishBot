@@ -203,7 +203,7 @@ def scan_file(path: Path) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=0)
-    ap.add_argument('--workers', type=int, default=16)
+    ap.add_argument('--workers', type=int, default=12)
     ap.add_argument('--out', default=str(ROOT / '测试报告' / '副露-人类候选V分量-全量-2026-12-15.jsonl'))
     ap.add_argument('--stats', default=str(ROOT / '测试报告' / '副露-人类候选V分量-全量-2026-12-15-统计.json'))
     a = ap.parse_args()
