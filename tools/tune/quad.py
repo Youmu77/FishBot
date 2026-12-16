@@ -72,6 +72,19 @@
 立直、和了 / 放铳局占比；并按种子级配对给这些指标的 a / b 主效应、交互项与两两差。
 主表的比例是座位场口径，判「降低役种总权重是否减少三副露倾向」要看这里的配对 t。
 
+**`--turns`（2026-12-17 补）**：巡目探针。worker 内用
+`probe_turn.scan_events_by_seat` 解析 `mjai_log`（不把整份日志带回主进程），再按
+`seat_cfg` 把每座样本归到该座配置。主进程单独打一节：按配置统计全部立直 / 和牌
+（立直+副露+门清合计）事件的样本数与均值，并做种子级两两配对差 `j − i`（先对
+「该种子、该配置」的 4 场事件求均值再相减；两档该种子都有样本才计入，缺失跳过）。
+口径同 `probe_turn.py`：巡目 = 该家本局 `tsumo` 次数（自摸含本次、荣和取上次摸牌）。
+与 `--behaviour` 独立、可同开；`|t| > 2` 才分得开，这是行为画像，不替代战绩判据。
+
+**主表「打点」列（2026-12-17 补）**：口径同 `quad_scan.py`。`win_pts` 是
+`run_env._seat_stats` 的 `hora.deltas[seat]` 净收入之和（每配置 `acc[idx]["win_pts"]`
+累加），主表打印 `win_pts / (wins or 1)`（`wins=0` 时为 `0`）。加在「和了」之后、
+「放铳」之前；种子聚合表与 `--behaviour` 表不变。
+
 ## 看什么
 
 四个座位都在自己手里，所以：
@@ -107,7 +120,7 @@ from duel import CONFIGS, _cfg, _reward, _TIER_LAYERS, _YAKU_TIERS    # noqa: E4
 from stats import mean_se, t_pair, t_stat   # noqa: E402  （同目录 stats.py）
 from yaku_report import group_lines, label_of  # noqa: E402  （同目录 yaku_report.py）
 
-SIDE = ("rank", "score", "wins", "deals", "riichis", "melds", "kans")
+SIDE = ("rank", "score", "wins", "deals", "riichis", "melds", "kans", "win_pts")
 
 
 def _build(spec: str):
@@ -157,14 +170,150 @@ def _build(spec: str):
     return tuple(tup), raw
 
 
+def avg_win_pts(win_pts, wins) -> float:
+    """主表「打点」列：`win_pts / (wins or 1)`，口径同 `quad_scan.py`。
+
+    `wins=0` 时走 `or 1`，不得除零（真实数据此时 `win_pts=0`）。
+    """
+    return win_pts / (wins or 1)
+
+
+TURN_KINDS = ("reach", "hora")
+
+
+def aggregate_turn_probe(rows, labels) -> dict:
+    """汇总 `--turns` 巡目探针（纯函数，不依赖对局）。
+
+    `rows` 同主进程收到的 worker 返回：
+    `{"seed": int, "seats": {seat: (cfg_idx, row)}, ...}`，其中
+    `row["turns"]` 形如 `{"reach": [...], "hora": {"立直": [...], "副露": [...],
+    "门清": [...]}}`（即 `probe_turn.scan_events_by_seat` 的单个座位结果）。
+    `labels` 是配置标签列表，长度 = 配置数。
+
+    返回 `{"labels", "n_seeds", "per_cfg", "pairs"}`：
+
+    * `per_cfg[i]["reach"|"hora"]` = `{"n": 事件样本数, "mean": 全部事件样本均值或 None}`；
+      `hora` 是立直 + 副露 + 门清合计。
+    * `pairs` 每个 `i < j` 一项，`reach` / `hora` 各自
+      `{"n_seeds", "mean_diff", "t"}`：先对每个（种子, 配置）在该种子全部场次内的
+      事件求均值，再在同一种子内做 `j − i`；只有两档该种子都有样本才计入，
+      缺失种子跳过（不按 0）。`t = stats.t_stat(d, 0.0)`，配对种子 < 2 时为 0.0。
+    """
+    labels = [str(x) for x in labels]
+    n_cfg = len(labels)
+    events = {"reach": [[] for _ in range(n_cfg)],
+              "hora": [[] for _ in range(n_cfg)]}
+    per_seed: dict[int, dict[int, dict[str, list[int]]]] = {}
+    for r in rows:
+        slot = per_seed.setdefault(r.get("seed"), {})
+        for _seat, (idx, row) in (r.get("seats") or {}).items():
+            if not 0 <= idx < n_cfg:
+                continue
+            t = row.get("turns") or {}
+            h = t.get("hora") or {}
+            reach = list(t.get("reach") or [])
+            hora = (list(h.get("立直") or []) + list(h.get("副露") or [])
+                    + list(h.get("门清") or []))
+            events["reach"][idx].extend(reach)
+            events["hora"][idx].extend(hora)
+            d = slot.setdefault(idx, {"reach": [], "hora": []})
+            d["reach"].extend(reach)
+            d["hora"].extend(hora)
+
+    def _stats(xs: list[int]) -> dict:
+        return {"n": len(xs), "mean": statistics.mean(xs) if xs else None}
+
+    per_cfg = [
+        {"idx": idx, "label": label,
+         "reach": _stats(events["reach"][idx]),
+         "hora": _stats(events["hora"][idx])}
+        for idx, label in enumerate(labels)
+    ]
+
+    seeds = sorted(per_seed)
+    pairs = []
+    for i in range(n_cfg):
+        for j in range(i + 1, n_cfg):
+            item = {"i": i, "j": j, "label_i": labels[i], "label_j": labels[j]}
+            for kind in TURN_KINDS:
+                d: list[float] = []
+                for s in seeds:
+                    a = per_seed[s].get(i, {}).get(kind) or []
+                    b = per_seed[s].get(j, {}).get(kind) or []
+                    if a and b:
+                        d.append(statistics.mean(b) - statistics.mean(a))
+                item[kind] = {"n_seeds": len(d),
+                              "mean_diff": statistics.mean(d) if d else None,
+                              "t": t_stat(d, 0.0)}
+            pairs.append(item)
+    return {"labels": labels, "n_seeds": len(seeds), "per_cfg": per_cfg,
+            "pairs": pairs}
+
+
+def render_turn_probe(result: dict) -> list[str]:
+    """把 `aggregate_turn_probe` 的结果排成输出行（纯函数，便于单测）。"""
+    lines = [
+        "## 巡目探针（--turns；口径同 probe_turn.py：该家本局摸牌次数）",
+        "",
+        "口径：巡目 = 该家本局 `tsumo` 次数；立直取 `reach` 宣言事件"
+        "（`reach_accepted` 前也计）；和牌按和牌者本局是否宣过立直 / 有 "
+        "`chi`/`pon`/`minkan` / 其余门清归类（`ankan` 不算破门清），"
+        "`start_kyoku` 重置，`tsumo=0` 不计。和牌平均巡目取全部和牌"
+        "（立直+副露+门清合计）；自摸含本次，荣和取上次摸牌。",
+        "",
+        f"### 全部事件样本（{result['n_seeds']} 个种子；均值按全部事件样本，仅作画像）",
+        "",
+        "| # | 配置 | 立直样本 | 立直均巡 | 和牌样本 | 和牌均巡 |",
+        "|---|---|---|---|---|---|",
+    ]
+    for c in result["per_cfg"]:
+        reach, hora = c["reach"], c["hora"]
+        rm = f"{reach['mean']:.2f}" if reach["mean"] is not None else "—"
+        hm = f"{hora['mean']:.2f}" if hora["mean"] is not None else "—"
+        label = c["label"].replace("|", "\\|")
+        lines.append(f"| {c['idx']} | {label} | {reach['n']:,} | {rm} | "
+                     f"{hora['n']:,} | {hm} |")
+    lines += [
+        "",
+        "### 种子级两两配对差（j − i；先同种子同配置跨场求均值，再配对；"
+        "t 基于种子级均值，不把事件当独立观测）",
+        "",
+        "| 对比 | 立直差 (j−i) | t | 配对种子 | 和牌差 (j−i) | t | 配对种子 |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for p in result["pairs"]:
+        cells = []
+        for kind in TURN_KINDS:
+            d = p[kind]
+            if d["mean_diff"] is None:
+                cells += ["—", "—", str(d["n_seeds"])]
+            else:
+                cells += [f"{d['mean_diff']:+.3f}", f"{d['t']:+.2f}",
+                          str(d["n_seeds"])]
+        lines.append(f"| {p['j']} − {p['i']} | " + " | ".join(cells) + " |")
+    lines += [
+        "",
+        "说明：配对差只在两档该种子都有样本时计入，缺失种子跳过（不按 0）；"
+        "配对种子 < 2 时 `t_stat` 的保护记为 0.00。`|t| > 2` 才分得开；"
+        "这是行为画像，不替代战绩判据。",
+    ]
+    return lines
+
+
 def work(task):
     seed, seat_cfg = task[0], task[1]
     #: `--yaku` 的标记是 task 的第 3 项（旧的两元组也认，默认不算役种）。
     want_yaku = bool(task[2]) if len(task) > 2 else False
+    #: `--turns` 的巡目标记是 task 的第 4 项（旧的 2/3 元组默认不算巡目）。
+    want_turns = bool(task[3]) if len(task) > 3 else False
     from run_env import play_lineup
 
     r = play_lineup(seed, {s: c for s, (c, _i) in seat_cfg.items()},
-                    keep_log=want_yaku)
+                    keep_log=want_yaku or want_turns)
+    turns_by_seat = None
+    if want_turns:
+        from probe_turn import scan_events_by_seat
+        turns_by_seat = scan_events_by_seat(r.get("mjai_log") or [])
     yak = None
     if want_yaku:
         from lineup_2v2 import analyze
@@ -178,6 +327,10 @@ def work(task):
         for n in (1, 2, 3):
             row[f"m{n}"] = sum(1 for c in s["per_kyoku"] if c >= n)
         row["bad"] = s.get("bad", 0)
+        if turns_by_seat is not None:
+            #: 每座位只带该座样本（按 seat_cfg 归到配置 idx 由 out[seat] 带出），
+            #: 不把整份 `mjai_log` 返回主进程。
+            row["turns"] = turns_by_seat[seat]
         if yak is not None:
             row["yaku"] = yak[seat]["yaku"]
         out[seat] = (idx, row)
@@ -216,6 +369,8 @@ def main() -> int:
     #: 役种表按配置分组（2026-12-16 补）；隐含 `--yaku`。默认关，旧输出一字不变。
     yaku_by_group = False
     behaviour = False
+    #: 巡目探针（2026-12-17 补）；默认关，旧输出不变。
+    turns_stats = False
     specs: list[str] = []
     i = 0
     while i < len(args):
@@ -255,6 +410,8 @@ def main() -> int:
             yaku_by_group = True; i += 1
         elif a == "--behaviour":
             behaviour = True; i += 1
+        elif a == "--turns":
+            turns_stats = True; i += 1
         else:
             specs.append(a); i += 1
     if len(specs) != 4:
@@ -364,13 +521,13 @@ def main() -> int:
                 new_cfg[seat] = ((meld_cfg,) + tuple(ctup[1:]), idx)
                 sw_draws[idx].append(sw)
             seat_cfg = new_cfg
-        jobs.append((seed, seat_cfg, yaku_stats))
+        jobs.append((seed, seat_cfg, yaku_stats, turns_stats))
 
     #: 覆盖自检：每个 (配置, 座位) 应当出现 `group/4` 次（24 时是 6 次）。
     #: 差一个就说明排列没铺满，那样「位置偏差被平均掉」这句话就不成立。
     if group % 4 == 0:
         cover: dict[tuple[int, int], int] = {}
-        for _seed, sc, _y in jobs:
+        for _seed, sc, _y, _t in jobs:
             for seat, (_c, idx) in sc.items():
                 cover[(idx, seat)] = cover.get((idx, seat), 0) + 1
         want = (group // 4) * (n // group)
@@ -425,7 +582,8 @@ def main() -> int:
 
     # 每个配置收自己的座位场
     acc = [dict(rank=[], reward=[], score=0, wins=0, deals=0, riichis=0,
-                melds=0, kans=0, kyoku=0, m1=0, m2=0, m3=0, yaku=Counter())
+                melds=0, kans=0, kyoku=0, m1=0, m2=0, m3=0, win_pts=0,
+                yaku=Counter())
            for _ in cfgs]
     #: 按种子聚合（2026-12-09 21:00）。`group > 1` 时同一种子的 N 场是**同一副
     #: 牌山**，高度相关——把它们当独立观测算标准误，`t` 会虚高。这里同时收一份
@@ -440,7 +598,7 @@ def main() -> int:
             a["reward"].append(row["reward"])
             a["score"] += row["score"]
             for k in ("wins", "deals", "riichis", "melds", "kans",
-                      "kyoku", "m1", "m2", "m3"):
+                      "kyoku", "m1", "m2", "m3", "win_pts"):
                 a[k] += row[k]
             if yaku_stats:
                 a["yaku"].update(row.get("yaku") or {})
@@ -454,8 +612,8 @@ def main() -> int:
                       "m1", "m2", "m3"):
                 d[k] += row[k]
 
-    print("\n| # | 顺位 | t | 奖励 | t | 点数 | 和了 | 放铳 | 立直 | 鸣牌 | 杠 | 满1 | 满2 | 满3 |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("\n| # | 顺位 | t | 奖励 | t | 点数 | 和了 | 打点 | 放铳 | 立直 | 鸣牌 | 杠 | 满1 | 满2 | 满3 |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for idx, (_c, kw) in enumerate(cfgs):
         a = acc[idx]
         m, se = mean_se(a["rank"])
@@ -463,7 +621,8 @@ def main() -> int:
         ky = a["kyoku"] or 1
         print(f"| {idx} | {m:.3f} | {(m - 2.5) / se:+.1f} | {mr:+.2f} | "
               f"{mr / ser:+.1f} | {a['score'] / len(a['rank']):,.0f} | "
-              f"{a['wins'] / ky:.1%} | {a['deals'] / ky:.1%} | "
+              f"{a['wins'] / ky:.1%} | {avg_win_pts(a['win_pts'], a['wins']):,.0f} | "
+              f"{a['deals'] / ky:.1%} | "
               f"{a['riichis'] / ky:.1%} | {a['melds'] / ky:.3f} | "
               f"{a['kans'] / ky:.3f} | "
               f"{a['m1'] / ky:.1%} | {a['m2'] / ky:.1%} | {a['m3'] / ky:.1%} |")
@@ -609,6 +768,17 @@ def main() -> int:
                       f"{t_stat(vm, 0.0):+.2f} | {statistics.mean(vr):+.3f} | "
                       f"{t_stat(vr, 0.0):+.2f} |")
         print("\n这一段的 |t| > 2 才是分得开；标准误按种子间方差算。")
+
+    # ── 巡目探针（--turns）──
+    #: 2026-12-17 补：单独一节，不塞进 `--behaviour` 的 a/b 主效应（四档不是 2×2）。
+    #: 数据来自 worker 按座位解析、随 `row["turns"]` 带出的样本；主进程不碰 mjai_log。
+    if turns_stats:
+        #: 标签用命令行原始规格（如 `potential.excess_pair_penalty=0.2`）：
+        #: `kw` 对字段覆盖是 dict，直接打印会变成一长串 `{...}`，不好读。
+        turn_result = aggregate_turn_probe(rows, specs)
+        print()
+        for line in render_turn_probe(turn_result):
+            print(line)
 
     # ── 役种达成次数（--yaku）──
     #: 口径同 `quad_scan`：`split_open=True` 已把每役拆成 `(门清)` / `(副露)`；

@@ -30,6 +30,13 @@ bot 那一侧用**家巡目**也对：`state.turn` 就是它自己的摸牌数�
 
 三类分开看，因为它们的巡目形状完全不同——副露本来就该快、立直本来就该慢。
 
+## 按座位版
+
+`scan_events_by_seat(events)` 用**同一口径**，返回长度 4 的列表，下标即
+`actor`：`{"reach": [...], "hora": {"立直": [...], "副露": [...], "门清": [...]}}`。
+`quad.py --turns` 用它把每座样本归到该座配置；`scan_events` 仍返回旧的全局
+`(立直巡目, 和牌分桶)`，按事件顺序合并——两者共用同一核心，逐位一致。
+
 ## 为什么不用 `probe_hora.py`
 
 那个统计的是**打点**口径（番数 / 符数 / 点数分布），巡目只是副产品且按
@@ -58,15 +65,18 @@ BUCKETS = (("1~3", 1, 3), ("4~6", 4, 6), ("7~9", 7, 9),
            ("10~12", 10, 12), ("13~15", 13, 15), ("16+", 16, 99))
 
 
-def scan_events(events) -> tuple[list[int], dict[str, list[int]]]:
-    """从 mjai 事件流统计巡目。**人类语料和 bot 自对局共用这一个口径。**
-
-    事件流来源可以是 `mjlog2mjai.parse` 出来的语料，也可以是引擎的
-    `play_lineup(..., keep_log=True)["mjai_log"]`——两者都是标准 mjai。
+def _scan_turn_core(events):
+    """巡目统计的唯一核心：同时产出按座位结果与旧的全局事件顺序结果。
 
     `start_kyoku` 重置、`tsumo` 计数、`reach` 记巡目、`hora` 按类型分桶。
     `ankan`（暗杠）**不算破门清**，所以不记进 `open_hand`。
+    `reach` 先 `riichi.add(a)` 再看 `n_tsumo[a] > 0`（旧版细节，哪怕这次没记
+    样本，本局之后的和牌仍按立直归类）。
     """
+    by_seat = [
+        {"reach": [], "hora": {"立直": [], "副露": [], "门清": []}}
+        for _ in range(4)
+    ]
     reach_turns: list[int] = []
     hora: dict[str, list[int]] = {"立直": [], "副露": [], "门清": []}
     n_tsumo = [0, 0, 0, 0]
@@ -87,7 +97,9 @@ def scan_events(events) -> tuple[list[int], dict[str, list[int]]]:
             a = ev.get("actor")
             riichi.add(a)
             if isinstance(a, int) and 0 <= a < 4 and n_tsumo[a] > 0:
-                reach_turns.append(n_tsumo[a])
+                turn = n_tsumo[a]
+                reach_turns.append(turn)
+                by_seat[a]["reach"].append(turn)
         elif t in ("chi", "pon", "minkan"):
             a = ev.get("actor")
             if isinstance(a, int):
@@ -96,11 +108,40 @@ def scan_events(events) -> tuple[list[int], dict[str, list[int]]]:
             a = ev.get("actor")
             if isinstance(a, int) and 0 <= a < 4 and n_tsumo[a] > 0:
                 if a in riichi:
-                    hora["立直"].append(n_tsumo[a])
+                    kind = "立直"
                 elif a in open_hand:
-                    hora["副露"].append(n_tsumo[a])
+                    kind = "副露"
                 else:
-                    hora["门清"].append(n_tsumo[a])
+                    kind = "门清"
+                turn = n_tsumo[a]
+                hora[kind].append(turn)
+                by_seat[a]["hora"][kind].append(turn)
+    return by_seat, reach_turns, hora
+
+
+def scan_events_by_seat(events) -> list[dict]:
+    """按座位统计巡目；口径与 `scan_events` 完全一致，只是不混在一起。
+
+    返回长度 4 的列表，每座位形如
+    `{"reach": [...], "hora": {"立直": [...], "副露": [...], "门清": [...]}}`。
+    座位下标就是事件里的 `actor`；非法 `actor` 忽略。
+    """
+    return _scan_turn_core(events)[0]
+
+
+def scan_events(events) -> tuple[list[int], dict[str, list[int]]]:
+    """从 mjai 事件流统计巡目。**人类语料和 bot 自对局共用这一个口径。**
+
+    事件流来源可以是 `mjlog2mjai.parse` 出来的语料，也可以是引擎的
+    `play_lineup(..., keep_log=True)["mjai_log"]`——两者都是标准 mjai。
+
+    `start_kyoku` 重置、`tsumo` 计数、`reach` 记巡目、`hora` 按类型分桶。
+    `ankan`（暗杠）**不算破门清**，所以不记进 `open_hand`。
+
+    与 `scan_events_by_seat` 共用核心：返回的全局列表仍按事件流顺序，
+    与旧实现逐位一致。
+    """
+    _by_seat, reach_turns, hora = _scan_turn_core(events)
     return reach_turns, hora
 
 
