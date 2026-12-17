@@ -2,7 +2,7 @@
 
     python tools/check/fit_danger.py 2000      # 先小规模
     python tools/check/fit_danger.py            # 全量（牌谱/human_new 全部）
-    python tools/check/fit_danger.py --from-json 测试报告/危险度-聚合-全量-2026-12-16.json
+    python tools/check/fit_danger.py --from-json <聚合.json>
 
 ## 口径（2026-12-16）
 
@@ -12,8 +12,8 @@
 - **标签**：候选牌 ∈ `winning_tiles(cnt, need)`。
 - **巡目** `turn`：打牌者已打出的张数（`n_disc[a]`，和 THREAT_P 的 n_discards 同口径）。
 - **通过筋组** `ns`：`suji_groups_of` 对 safe 的并（同 `feat.passed_suji`）。
-- **数牌**：`z = ns + 0.3 × turn`（0.3 来自全量二项 logistic 的剖面似然，见
-  `测试报告/危险度-数据探索-2026-12-16.md` 第六节）。按 **state × kind × 整数 z**
+- **数牌**：`z = ns + 0.3 × turn`（0.3 来自全量二项 logistic 的剖面似然；历史报告
+  已清理，2026-12-17）。按 **state × kind × 整数 z**
   聚合；weighted PAVA 单调化；样本 < 500 的尾格不纳入（超出按末格封顶）。
   23 条曲线 = 无筋 9 + 一筋 9 + 半筋外/内（4/6）+ 半筋 5（两侧合并）。
 - **字牌**：**26 参数 logistic**（2026-12-17 全量重拟合）。`logit p = α_cell + β_mn × turn + δ_kind × turn`
@@ -342,7 +342,7 @@ def main(argv=None):
     if "--from-json" in argv:
         i = argv.index("--from-json")
         path = Path(argv[i + 1])
-        if str(path).startswith("测试报告"):
+        if not path.is_absolute():
             path = ROOT / path
         tot = json.loads(path.read_text(encoding="utf-8"))
     else:

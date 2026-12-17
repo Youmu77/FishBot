@@ -147,11 +147,11 @@ def main() -> int:
             all_res.extend(rss)
             if i % 4 == 0:
                 print(f'{i * 25}/{len(seeds)} {time.time() - t0:.0f}s rows={len(all_rows)}', flush=True)
-    out = ROOT / '测试报告' / '副露判断用例-全量-1000-2026-12-15.jsonl'
+    out = ROOT / '_tmp_logs' / '副露判断用例-全量-1000-2026-12-15.jsonl'
     with out.open('w', encoding='utf-8') as f:
         for x in all_rows:
             f.write(json.dumps(x, ensure_ascii=False) + '\n')
-    (ROOT / '测试报告' / '副露判断用例-全量-1000-结果-2026-12-15.json').write_text(
+    (ROOT / '_tmp_logs' / '副露判断用例-全量-1000-结果-2026-12-15.json').write_text(
         json.dumps(all_res, ensure_ascii=False), encoding='utf-8')
     bad = sum(x['bad'] for x in all_res)
     illegal = sum(x['illegal'] for x in all_res)

@@ -22,7 +22,7 @@
 当前默认下每项系数都是 1，所以 c 之比 = 「按人类行为，这一项的权重该是现在的几倍」
 （整体尺度任意，用 c_s 归一）。
 
-    python -X utf8 tools/check/fit_meld_v_logit.py 测试报告/副露-人类候选V分量-全量-2026-12-15.jsonl
+    python -X utf8 tools/check/fit_meld_v_logit.py _tmp_logs/副露-人类候选V分量-全量-2026-12-15.jsonl
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT = ROOT / '测试报告' / '副露-人类候选V分量-全量-2026-12-15.jsonl'
+DEFAULT = ROOT / '_tmp_logs' / '副露-人类候选V分量-全量-2026-12-15.jsonl'
 
 MAIN = ('const', 'xs', 'xp', 'xf', 'xt', 'cost', 'pen', 'chi')
 
