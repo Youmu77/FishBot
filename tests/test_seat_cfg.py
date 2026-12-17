@@ -181,7 +181,7 @@ def test_rule_defaults_are_not_frozen():
                         n_dora=0, is_red=False, tile_kind=0, kind_n=-1,
                         shape=0.0, yaku=3.0, value=0.0, win_p=0.0,
                         danger=(), keep_safe=0.0)
-    zero = dict(eff=0.0, tsumogiri=0.0, dora=0.0, red=0.0, safety=0.0,
+    zero = dict(eff=0.0, tsumogiri=0.0, dora=(0.0,) * 16, red=0.0, safety=0.0,
                 struct=0.0, value=0.0, winrate=0.0, keep=0.0,
                 kind=(0.0,) * 16, kind_n=(0.0,) * 10, suit=(0.0, 0.0, 0.0))
 

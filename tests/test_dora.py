@@ -53,9 +53,12 @@ def fresh(tehai, dora_marker="1p", me=0):
     return s
 
 
-def opt(tile=4, eff=10, n_dora=0, is_red=False, drawn=False):
+def opt(tile=4, eff=10, n_dora=0, is_red=False, drawn=False, tile_kind=None):
+    if tile_kind is None:
+        tile_kind = tile % 9 + 1 if tile < 27 else 11
     return DiscardOption(tile=tile, shanten=1, effective=eff,
-                         is_drawn=drawn, n_dora=n_dora, is_red=is_red)
+                         is_drawn=drawn, n_dora=n_dora, is_red=is_red,
+                         tile_kind=tile_kind)
 
 
 # ── 一、状态层记不记得住 ==
@@ -92,23 +95,38 @@ def test_score_splits():
     #: **`shanten` / `shanten_std` 显式清零**：这一节只测宝牌和赤五两项，而
     #: 2026-12-13 起 `Weights()` 默认带 `shanten=2.0`，会把 `opt()` 的
     #: `shanten=1` 扣成 −2.0，和被测项混在同一份基准分里。
-    w = Weights(shanten=0.0, shanten_std=0.0)
+    w = Weights(shanten=0.0, shanten_std=0.0, kind=(0.0,) * 16)
     #: `opt()` 的 eff=10，而且 kind_n 默认 −1（不查那张表），所以基准分就是 10 张进张
     base = w.eff * 10
     check("普通五（不是宝）", score_option(opt(), w), base)
     check("赤五（不带普通宝）", score_option(opt(is_red=True), w), base + w.red)
-    check("普通宝一重", score_option(opt(n_dora=1), w), base + w.dora)
+    wd = w.dora[5]                                # 5m 的 tile_kind = 5
+    check("普通宝一重", score_option(opt(n_dora=1), w), base + wd)
     check("赤五 + 普通宝（双宝）",
-          score_option(opt(n_dora=1, is_red=True), w), base + w.red + w.dora)
-    check("杠后双宝（n_dora=2）", score_option(opt(n_dora=2), w), base + 2 * w.dora)
+          score_option(opt(n_dora=1, is_red=True), w), base + w.red + wd)
+    check("杠后双宝（n_dora=2）", score_option(opt(n_dora=2), w), base + 2 * wd)
 
     # 分开调：赤五更该留，就把它压得更狠
-    w2 = Weights(dora=-1.0, red=-5.0, shanten=0.0, shanten_std=0.0)
+    w2 = Weights(dora=(0.0,) + (-1.0,) * 15, red=-5.0,
+                 shanten=0.0, shanten_std=0.0, kind=(0.0,) * 16)
     b2 = w2.eff * 10
     check("普通宝权重轻 → 只扣 1", score_option(opt(n_dora=1), w2), b2 - 1.0)
     check("赤五权重重 → 扣 5", score_option(opt(is_red=True), w2), b2 - 5.0)
     check("两者能拉开差距",
           score_option(opt(n_dora=1), w2) - score_option(opt(is_red=True), w2), 4.0)
+
+    # dora 表按下标 tile_kind 查：5m（5）与连风（14）可以分别设
+    dt = [0.0] * 16
+    dt[5] = -2.0
+    dt[14] = -0.5
+    w3 = Weights(dora=tuple(dt), shanten=0.0, shanten_std=0.0,
+                 kind=(0.0,) * 16)
+    check("dora 按 tile_kind：5 万", score_option(opt(tile=4, n_dora=1), w3),
+          base - 2.0)
+    check("dora 按 tile_kind：连风",
+          score_option(opt(tile=30, n_dora=1, tile_kind=14), w3), base - 0.5)
+    check("dora 表仍乘重数：连风双宝",
+          score_option(opt(tile=30, n_dora=2, tile_kind=14), w3), base - 1.0)
 
 
 # ── 三、打哪一张 ==

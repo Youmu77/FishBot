@@ -36,7 +36,8 @@ def current_beta() -> np.ndarray:
     v[1] = W.struct
     v[2] = W.yaku
     v[3] = W.tsumogiri
-    v[4] = W.dora
+    # 旧 36 维格式只有一个 dora 槽；这里放 14 档表的均值，仅供老工具对照。
+    v[4] = float(np.mean([x for x in W.dora if x]))
     v[5] = W.red
     v[6] = -W.safety                     # 打分里是 `score -= safety * max(danger)`
     v[7:23] = list(W.kind)[:16]

@@ -408,7 +408,8 @@ def test_pool_k():
 
         #: 只留向听项：1m（面子手 2）必须低于 6p（面子手 1）。
         only = W(eff=0.0, struct=0.0, menzu=0.0, yaku=0.0, safety=0.0,
-                 shanten=0.0, shanten_std=1.0, tsumogiri=0.0, dora=0.0,
+                 shanten=0.0, shanten_std=1.0, tsumogiri=0.0,
+                 dora=(0.0,) * 16,
                  red=0.0, kind=(0.0,) * 16, kind_n=(0.0,) * 10)
         check("  面子手向听进打分：1m < 6p",
               score_option(one, only) < score_option(six, only), True)

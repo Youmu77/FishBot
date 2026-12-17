@@ -40,7 +40,9 @@ def work(seed: int) -> list[dict]:
                 kind = [W.kind[o.tile_kind] if 0 < o.tile_kind < len(W.kind) else 0.0
                         for o in opts]
                 extra = [float(W.tsumogiri * bool(o.is_drawn)
-                               + W.dora * o.n_dora + W.red * bool(o.is_red))
+                               + (W.dora[o.tile_kind]
+                                  if 0 < o.tile_kind < len(W.dora) else 0.0)
+                               * o.n_dora + W.red * bool(o.is_red))
                          for o in opts]
                 total = [score_option(o, W) for o in opts]
                 rows.append({

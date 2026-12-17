@@ -564,8 +564,9 @@ def _plan_weights(plan, state=None) -> Weights:
     #: 2026-12-09 改成分级力度：四位全力、三位 0.8、二位 0.5（`_goal_push`）。
     _push = _goal_push(plan)
     if _push > 0 and plan.goals[0].ron_pass >= _GOAL_HEAVY_PTS:
+        _dora_mul = 1.0 + (_GOAL_HEAVY_DORA - 1.0) * _push
         w = replace(w,
-                    dora=w.dora * (1.0 + (_GOAL_HEAVY_DORA - 1.0) * _push),
+                    dora=tuple(v * _dora_mul for v in w.dora),
                     red=w.red * (1.0 + (_GOAL_HEAVY_RED - 1.0) * _push))
     # `value` 那一层开着就把打分权重也打开——两个开关是配对的：`value.enabled`
     # 决定要不要算，`Weights.value` 决定算出来的数进不进评分。只开一个等于白算。
@@ -593,8 +594,8 @@ def _plan_weights(plan, state=None) -> Weights:
     # 噪声内）。固定对手 300 场那批独立的数：1.0 +6.638 / 1.2 +6.472 / 1.5 +6.803，
     # 同样三点不可分。
     if value.current().enabled and not w.value:
-        #: 2026-12-17 v1.1.2：E+sum 联合条件 logit 重标 1.4 → 1.1616。
-        w = replace(w, value=1.1616)
+        #: 2026-12-17 v1.1.2：fixed 进似然后的 E+sum 联合条件 logit 重标 1.4 → 0.6597。
+        w = replace(w, value=0.6597)
     # **`MJ_KIND_SCALE` 实验开关 2026-12-11 删了。** 它把 `kind` 整张表乘一个系数，
     # 用来量「牌种权重压过速度」占多少——当时就写着「量完就删」，但一直留着。
     # 要复现那批数字：`kind` 是 `Weights` 的字段，`replace(w, kind=...)` 就能改。

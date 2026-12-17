@@ -60,14 +60,15 @@ def test_single_source():
         return
     check("DEFAULT_WEIGHTS == Weights()", DEFAULT_WEIGHTS, Weights())
     check("派生用的底稿也是 Weights()", rule._BASE_WEIGHTS, Weights())
-    check("Weights.menzu 默认 5.0878（v1.1.2 E+sum 联合重标）", Weights().menzu, 5.0878)
+    check("Weights.menzu 默认 1.1880（v1.1.2 fixed-offset E+sum 重标）",
+          Weights().menzu, 1.1880)
 
     # 逐个字段点名，失败时能直接看出是哪一项漂了
-    for name in ("eff", "struct", "yaku", "tsumogiri", "dora", "red",
+    for name in ("eff", "struct", "yaku", "tsumogiri", "red",
                  "safety", "value"):
         check(f"{name} 一致",
               getattr(DEFAULT_WEIGHTS, name), getattr(Weights(), name))
-    for name in ("kind", "kind_n", "suit"):
+    for name in ("kind", "kind_n", "suit", "dora"):
         check(f"{name} 一致",
               getattr(DEFAULT_WEIGHTS, name), getattr(Weights(), name))
 
@@ -79,12 +80,15 @@ def test_red_near_dora():
     print("\n【赤五 vs 宝牌：同是一番，量级该挨着】")
     w = Weights()
     check("`red` 是负的（惜赤）", w.red < 0, True)
-    check("`dora` 是负的（惜宝）", w.dora < 0, True)
+    ds = [v for v in w.dora if v]
+    check("`dora` 生效的 14 档都是负的（惜宝）", all(v < 0 for v in ds), True)
+    check("dora 表实际用到 14 档", len(ds), 14)
+    adv = sum(abs(v) for v in ds) / len(ds)
 
     # 赤五每种只有一张，攒不成对子也做不成本门面子，所以允许比宝牌靠 0 一点；
     # 但「一张赤顶三张宝」那种量级差已经被数据否掉了，这里把上限钉在 2 倍。
-    check("|red| 不超过 |dora| 的两倍", abs(w.red) <= abs(w.dora) * 2, True)
-    check("|red| 不低于 |dora| 的三分之一", abs(w.red) >= abs(w.dora) / 3, True)
+    check("|red| 不超过平均 |dora| 的两倍", abs(w.red) <= adv * 2, True)
+    check("|red| 不低于平均 |dora| 的三分之一", abs(w.red) >= adv / 3, True)
 
 
 # ── 三、frozen：调一份不动默认 ==
@@ -109,7 +113,8 @@ def test_danger_sum():
     print("\n【三家 danger 求和】")
     w = Weights(safety=1.0, eff=0.0, value=0.0, struct=0.0, menzu=0.0,
                 yaku=0.0, shanten=0.0, shanten_std=0.0, winrate=0.0,
-                tsumogiri=0.0, dora=0.0, red=0.0, kind=(0.0,) * 16,
+                tsumogiri=0.0, dora=(0.0,) * 16, red=0.0,
+                kind=(0.0,) * 16,
                 kind_n=(0.0,) * 10, suit=(0.0, 0.0, 0.0))
     o = SimpleNamespace(
         effective=0.0, value=0.0, win_p=0.0, shape=0.0, menzu=0.0,

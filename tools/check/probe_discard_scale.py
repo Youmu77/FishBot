@@ -50,7 +50,9 @@ def _items(o, w):
             w.kind[o.tile_kind] if o.tile_kind and o.tile_kind < len(w.kind) else 0.0),
         "kind_n(邻接)": (
             w.kind_n[o.kind_n] if 0 <= o.kind_n < len(w.kind_n) else 0.0),
-        "dora(宝牌)": w.dora * o.n_dora,
+        "dora(宝牌)": (
+            w.dora[o.tile_kind] * o.n_dora
+            if 0 < o.tile_kind < len(w.dora) else 0.0),
         "red(赤五)": w.red if o.is_red else 0.0,
         "tsumogiri(摸切)": w.tsumogiri if o.is_drawn else 0.0,
         "eff(有效牌)": w.eff * o.effective,

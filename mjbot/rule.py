@@ -11,7 +11,7 @@
 依据见 `tune-report.md`。调参只改这一个地方。
 
 单位统一成**有效牌枚数**：某个权重等于 1.0，意思就是「和一张有效牌等价」。
-所以 `dora=-3.0` 读作「宁可少三张有效牌也不打这张普通宝牌」，不是某个抽象分数。
+所以 dora 表某档 −3.0 读作「宁可少三张有效牌也不打这张该档普通宝牌」，不是某个抽象分数。
 `red` 和 `dora` 分开是同一个道理的另一面——赤五永远值一番，普通宝要看指示牌，
 两种价值会分开调。`kind` 那张 16 格表用的也是这个单位，一档一个数：`+3.5`（客风）
 读作「宁可少扔三点五张有效牌，也要先把客风打掉」。
@@ -137,6 +137,29 @@ DEFAULT_KIND_WEIGHTS: tuple[float, ...] = (
     -0.046, # 13 场风
     -0.825, # 14 连风
     -0.290, # 15 三元
+)
+
+#: 普通宝牌权重表，下标同 `kind`：1~9 数牌、11~15 字牌五类（0/10 留空）。
+#: 2026-12-17 v1.1.2：从单一标量改为按 `tile_kind` 的 14 档；拟合时把
+#: tile_kind / kind_n / shanten 等固定项作为 offset 放进条件 logit（sum danger、
+#: is_drawn=0）。每个数值是「该类型普通宝每重」的分数（负数 = 惜宝）。
+DEFAULT_DORA_WEIGHTS: tuple[float, ...] = (
+    0.0,      #  0 未分类
+    -1.7576,  #  1 一
+    -1.7127,  #  2 二
+    -1.4376,  #  3 三
+    -1.6725,  #  4 四
+    -1.7915,  #  5 五
+    -1.5392,  #  6 六
+    -1.5463,  #  7 七
+    -1.5419,  #  8 八
+    -1.6556,  #  9 九
+    0.0,      # 10 空
+    -1.8210,  # 11 客风
+    -1.4729,  # 12 自风
+    -1.5347,  # 13 场风
+    -0.8460,  # 14 连风
+    -1.0573,  # 15 三元
 )
 
 
@@ -326,8 +349,9 @@ class Weights:
     #: 无 menzu 列时 0.4764）。`group 4` 四档 0.356 / 0.4764 / **0.7122** / 0.9143
     #: （600 种子、tsumogiri=0）：0.7122 顺位最好 2.458（其余 2.506~2.529），
     #: 对 0.4764 顺位 −0.071（t −2.65）、对 0.356 奖励 +2.71（t +2.03）。
-    #: 2026-12-17 v1.1.2：E+sum 联合条件 logit 重标 0.7122 → 2.1020（旧标定见上）。
-    struct: float = 2.1020
+    #: 2026-12-17 v1.1.2：把 tile_kind / kind_n / shanten 等固定项放进似然后，
+    #: E+sum 联合条件 logit 重标 0.7122 → **0.7018**（漏 fixed 的 2.1020 已作废）。
+    struct: float = 0.7018
     #: 打完之后**成型面子数**（`struct._dfs` 拆出来的面子数，0~4）的权重。
     #:
     #: **「面子 0 分」的修正**（2026-12-12，待办 0h）：`structure_score` 只把
@@ -345,8 +369,9 @@ class Weights:
     #: 顺位 +0.090 / t +3.02）。**2.7 是 1.8 / 2.7 / 3.6 / 4.5 四档的顶点。**
     #: **2026-12-17 用户按 group4 9600 半庄判读改默认：2.7 → 2.3**（同批两面 2.0→1.5、
     #: 对子 0.8→1.1）：对子维持 1.1 时，面子、两面权重略微下调；旧 2.7 标定见上。
-    #: 2026-12-17 v1.1.2：E+sum 联合条件 logit 重标 2.3 → 5.0878（旧标定见上）。
-    menzu: float = 5.0878
+    #: 2026-12-17 v1.1.2：fixed 进似然后的 E+sum 联合条件 logit 重标 2.3 → 1.1880
+    #: （漏 fixed 的 5.0878 已作废）。
+    menzu: float = 1.1880
     #: 打完之后这手牌的**役种潜力分**（`potential.yaku_value`），单位「分」。
     #:
     #: **2026-12-08 重标：0.515 → 0.158。** `yaku_value` 从三项扩到八项
@@ -397,17 +422,21 @@ class Weights:
     #: 同一轮 group 4 还证伪了 0.9.130 扫参的两个极值：扫参说 0.164 最差（t +2.18）、
     #: 0.194 最好（t −2.36），配对口径说 0.14 最差、0.16 最好，**符号正好反过来**
     #: ——「12 选 1 挑极值」在互不承认。以后定权重优先用 `group 4` / 2v2 的配对口径。
-    #: 2026-12-17 v1.1.2：E+sum 联合条件 logit 重标 0.160 → 0.0349（旧标定见上）。
-    yaku: float = 0.0349
+    #: 2026-12-17 v1.1.2：fixed 进似然后的 E+sum 联合条件 logit 重标 0.160 → 0.0197
+    #: （漏 fixed 的 0.0349 已作废）。
+    yaku: float = 0.0197
     #: 刚摸进来的那张，打它额外加多少分。**2026-12-12（0.9.189）1.100 → 0**。
     #: 人类比纯牌效更不爱摸切（条件 logit 1.10 是**人的行为**），但 `group 4`
     #: （4,000 半庄、1,000 种子、同牌四席）里 `tsumogiri=0` 在 struct 两档下都更好：
     #: 顺位 −0.053（t −1.69）/ −0.072（t −2.41）、奖励 +2.67 / +3.63（t 1.56 / 2.25），
     #: 合并 t ≈ 2.5~2.9。**模仿人类 ≠ 更强**——去掉摸切偏好 bot 更纯牌效。
     tsumogiri: float = 0.0
-    #: 打出去的这张本身是普通宝牌，每重加多少分（负数 = 尽量避免）。
-    #: 2026-12-17 v1.1.2：E+sum 联合条件 logit 重标 -1.645 → -1.2601。
-    dora: float = -1.2601
+    #: 打出去的这张是普通宝牌时，**按 `tile_kind` 查表**，每重加多少分
+    #: （负数 = 惜宝）。下标同 `kind`：1~9 数牌、11~15 字牌五类，0/10 留空。
+    #:
+    #: 2026-12-17 v1.1.2：从全局标量 −1.2601 改为 14 档表；上一版标量是
+    #: 漏传 `fixed` 的拟合值，已作废。当前表来自 fixed-offset E+sum 联合 logit。
+    dora: tuple[float, ...] = DEFAULT_DORA_WEIGHTS
     #: 打出去的这张是**赤五**，加多少分。和 `dora` 分开：赤五永远值一番，
     #: 普通宝要看指示牌，两种价值不一样，权重也就该能分开调。
     #:
@@ -418,8 +447,9 @@ class Weights:
     #: **靠 0 一点是有理由的，不是取整的偶然**：赤五只有 5m / 5p / 5s 三种、每种
     #: 一张，手上最多三种各一张，攒不成对子、也做不成本门面子；普通宝牌没有这个
     #: 天花板。所以「为了惜赤而牺牲牌效」的机会成本，比宝牌要轻。
-    #: 2026-12-17 v1.1.2：E+sum 联合条件 logit 重标 -1.5 → -1.9914。
-    red: float = -1.9914
+    #: 2026-12-17 v1.1.2：fixed 进似然后的 E+sum 联合条件 logit 重标 -1.5 → -1.7569
+    #: （漏 fixed 的 -1.9914 已作废）。
+    red: float = -1.7569
     #: 牌种权重表，**下标是 `tile_kind`**（1~15，见 `DEFAULT_KIND_WEIGHTS`）。
     #: 一档一格，而不是一个「是不是幺九」的标量——理由在模块开头的「牌种分档」。
     kind: tuple[float, ...] = DEFAULT_KIND_WEIGHTS
@@ -445,10 +475,11 @@ class Weights:
     #: 0 = 不参与，回到老行为：危险度只当闸门用（`scope.allows` 砍池子）。
     #: 大于 0 时**闸门让位给评分**——池子不再被砍，永远不会出现「没现物就退回全集」。
     #:
-    #: **2026-12-17 v1.1.2：1.773 → 3.6984。** E+sum 联合条件 logit 重标；
-    #: 同一批把 `score_option` 的多对手 danger 聚合从 `max` 改成 `sum`（旧 `max`
-    #: 系统性低估多对手/晚巡的实际放铳，sum 把期望命中校准到实际 2.87%）。
-    safety: float = 3.6984
+    #: **2026-12-17 v1.1.2：1.773 → 3.7360。** fixed 进似然后的 E+sum 联合条件
+    #: logit 重标（漏 fixed 的 3.6984 已作废）；同一批把 `score_option` 的
+    #: 多对手 danger 聚合从 `max` 改成 `sum`（旧 `max` 系统性低估多对手/晚巡的
+    #: 实际放铳，sum 把期望命中校准到实际 2.87%）。
+    safety: float = 3.7360
 
     #: 「打完这张之后还剩几张安全牌」的权重，`DiscardOption.keep_safe` 每张值多少分。
     #:
@@ -504,7 +535,7 @@ class Weights:
         这件事本身约束，硬编码一条上下限只会挡住将来合理的试验。
         合理区间写在 README「执行器的参数」那节。
         """
-        for name in ("eff", "tsumogiri", "dora", "red", "safety", "struct", "yaku",
+        for name in ("eff", "tsumogiri", "red", "safety", "struct", "yaku",
                      "menzu", "winrate", "shanten", "shanten_std"):
             v = getattr(self, name)
             if isinstance(v, bool) or not isinstance(v, (int, float)):
@@ -527,6 +558,14 @@ class Weights:
                 raise TypeError(f"Weights.kind[{i}] 要是数字，得到 {v!r}")
             if not math.isfinite(v):
                 raise ValueError(f"Weights.kind[{i}] 必须是有限数，得到 {v!r}")
+        if len(self.dora) != N_KINDS:
+            raise ValueError(
+                f"Weights.dora 要有 {N_KINDS} 格（下标 0~15），得到 {len(self.dora)} 格")
+        for i, v in enumerate(self.dora):
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise TypeError(f"Weights.dora[{i}] 要是数字，得到 {v!r}")
+            if not math.isfinite(v):
+                raise ValueError(f"Weights.dora[{i}] 必须是有限数，得到 {v!r}")
         if len(self.suit) != 3:
             raise ValueError(f"Weights.suit 要有 3 格（万/筒/索），得到 {len(self.suit)} 格")
         for i, v in enumerate(self.suit):
@@ -561,7 +600,7 @@ class Weights:
         从硬筛改成打分项之后，它们也是 `score_option` 里的加项。`pool_k` 不用查
         ——它只决定候选池大小，不影响池内的排序口径。
         """
-        return (self.tsumogiri == 0 and self.dora == 0 and self.red == 0
+        return (self.tsumogiri == 0 and not any(self.dora) and self.red == 0
                 and self.safety == 0 and self.struct == 0 and self.yaku == 0
                 and self.menzu == 0 and self.value == 0 and self.keep == 0
                 and self.winrate == 0
@@ -581,7 +620,7 @@ class Weights:
 #: 打分项之后，不显式清零的话这个「纯牌效」基线会带着 `shanten=2.0`——而且
 #: `is_pure_eff()` 会当场返回 False，早停失效。`pool_k=0` 才是 12-05 那版的口径
 #: （只留向听最优的候选）。
-BASELINE_WEIGHTS = Weights(eff=1.0, tsumogiri=100.0, dora=0.0, red=0.0,
+BASELINE_WEIGHTS = Weights(eff=1.0, tsumogiri=100.0, dora=(0.0,) * N_KINDS, red=0.0,
                            safety=0.0, struct=0.0, yaku=0.0, menzu=0.0,
                            shanten=0.0, shanten_std=0.0, pool_k=0,
                            kind=(0.0,) * N_KINDS,
@@ -614,8 +653,8 @@ def _env_f(name: str, default: float) -> float:
 #: `MJBOT_*` 环境变量可以在不改代码的情况下覆盖**标量权重**——A/B 的时候在 PowerShell
 #: 里设一下，跑完关掉窗口就干净了。要改**默认值**就改 `Weights` 里的数字。
 #:
-#: **不在名单里的五个字段各有理由，别再当成漏补**：`kind` / `kind_n` / `suit` 是
-#: 三张表（`_env_f` 只解析 float），`keep` 走专属的 `MJ_KEEP_W`（`act._plan_weights`），
+#: **不在名单里的字段各有理由，别再当成漏补**：`kind` / `kind_n` / `suit` / `dora`
+#: 是四张表（`_env_f` 只解析 float），`keep` 走专属的 `MJ_KEEP_W`（`act._plan_weights`），
 #: `winrate` 是派生值、正主是 `WinRateConfig.discard_w`（见该字段的注释）。
 _BASE_WEIGHTS = Weights()
 
@@ -626,7 +665,6 @@ DEFAULT_WEIGHTS = replace(
     struct=_env_f("MJBOT_STRUCT", _BASE_WEIGHTS.struct),
     yaku=_env_f("MJBOT_YAKU", _BASE_WEIGHTS.yaku),
     tsumogiri=_env_f("MJBOT_TSUMOGIRI", _BASE_WEIGHTS.tsumogiri),
-    dora=_env_f("MJBOT_DORA", _BASE_WEIGHTS.dora),
     red=_env_f("MJBOT_RED", _BASE_WEIGHTS.red),
     safety=_env_f("MJBOT_SAFETY", _BASE_WEIGHTS.safety),
 )
@@ -863,9 +901,9 @@ def score_option(o: DiscardOption, weights: Weights | None = None) -> float:
         score += weights.winrate * getattr(o, "win_p", 0.0)
     if o.is_drawn:
         score += weights.tsumogiri
-    if o.n_dora:
-        # 乘重数：杠后双宝比单宝贵一倍
-        score += weights.dora * o.n_dora
+    if o.n_dora and 0 < o.tile_kind < len(weights.dora):
+        # 按 tile_kind 查表（0 未分类 / 10 空，权重为 0）；乘重数，杠后双宝加倍。
+        score += weights.dora[o.tile_kind] * o.n_dora
     if o.is_red:
         # 和普通宝分开算，两个权重可以各自调
         score += weights.red

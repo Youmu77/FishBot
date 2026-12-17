@@ -184,10 +184,12 @@ def main() -> int:
     #: `shanten` / `shanten_std` 清零：`opt()` 带 `shanten=1`，而 2026-12-13 起
     #: `Weights()` 默认 `shanten=2.0`，会把基准分扣成 −2.0，和被测的和率项混在一起。
     w0 = Weights(eff=0.0, winrate=0.0, kind=(0.0,) * 16, kind_n=(0.0,) * 10,
-                 struct=0.0, yaku=0.0, safety=0.0, tsumogiri=0.0, dora=0.0, red=0.0,
+                 struct=0.0, yaku=0.0, safety=0.0, tsumogiri=0.0,
+                 dora=(0.0,) * 16, red=0.0,
                  shanten=0.0, shanten_std=0.0)
     w8 = Weights(eff=0.0, winrate=8.0, kind=(0.0,) * 16, kind_n=(0.0,) * 10,
-                 struct=0.0, yaku=0.0, safety=0.0, tsumogiri=0.0, dora=0.0, red=0.0,
+                 struct=0.0, yaku=0.0, safety=0.0, tsumogiri=0.0,
+                 dora=(0.0,) * 16, red=0.0,
                  shanten=0.0, shanten_std=0.0)
     close("winrate 项 = 权重 × 和率", score_option(opt(), w8), 2.4)
     close("权重 0 → 不加", score_option(opt(), w0), 0.0)
@@ -243,7 +245,7 @@ def main() -> int:
     from mjbot import act
 
     _dw = winrate.WinRateConfig().discard_w
-    check("出厂 discard_w = 19.5441（v1.1.2 联合重标）", _dw, 19.5441)
+    check("出厂 discard_w = 17.6257（v1.1.2 fixed-offset 重标）", _dw, 17.6257)
     #: **2026-12-12 11:3x：用户定默认开。** 依据不是战绩——0.9.207（8,000 半场、
     #: `discard_w` 6/8/10/12）四档两两 |t| 全 < 2；0.9.208（两组 3:1）显示开关对
     #: 自身战绩无可测差异。开它的理由是「引入变量换灵活性 + 线上 winrate 更可能

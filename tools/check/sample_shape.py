@@ -78,7 +78,9 @@ def _parts(o, w) -> list[tuple[str, float]]:
     if o.is_drawn:
         out.append(("摸切", w.tsumogiri))
     if o.n_dora:
-        out.append(("宝牌", w.dora * o.n_dora))
+        out.append(("宝牌", (w.dora[o.tile_kind]
+                            if 0 < o.tile_kind < len(w.dora) else 0.0)
+                    * o.n_dora))
     if o.is_red:
         out.append(("赤五", w.red))
     if o.tile_kind and o.tile_kind < len(w.kind):

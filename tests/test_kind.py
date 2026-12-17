@@ -200,7 +200,8 @@ def test_pure_eff():
     #: 的第三项（0.9.203 第 1 条）。少写它，「全零」其实不纯。
     #: `shanten` / `shanten_std` / `pool_k` 同理（2026-12-13）——前两项默认
     #: 2.0 / 0.3，漏写会让「全零」当场变不纯。
-    zero = dict(eff=1.0, tsumogiri=0.0, dora=0.0, red=0.0, safety=0.0,
+    zero = dict(eff=1.0, tsumogiri=0.0, dora=(0.0,) * N_KINDS, red=0.0,
+                safety=0.0,
                 struct=0.0, yaku=0.0, menzu=0.0, kind=(0.0,) * N_KINDS,
                 kind_n=(0.0,) * N_GAPS, shanten=0.0, shanten_std=0.0, pool_k=0)
     check("全零 → 纯", Weights(**zero).is_pure_eff(), True)
@@ -210,11 +211,13 @@ def test_pure_eff():
     one["kind"] = tuple(table)
     check("有一格非零 → 不纯", Weights(**one).is_pure_eff(), False)
     check("只开了 red 也不算纯",
-          Weights(eff=1.0, tsumogiri=0.0, dora=0.0, red=-3.0, safety=0.0,
+          Weights(eff=1.0, tsumogiri=0.0, dora=(0.0,) * N_KINDS,
+                  red=-3.0, safety=0.0,
                   menzu=0.0, kind=(0.0,) * N_KINDS,
                   kind_n=(0.0,) * N_GAPS).is_pure_eff(), False)
     check("开了 safety 也不算纯（危险度也是分数的一部分）",
-          Weights(eff=1.0, tsumogiri=0.0, dora=0.0, red=0.0, safety=3.0,
+          Weights(eff=1.0, tsumogiri=0.0, dora=(0.0,) * N_KINDS,
+                  red=0.0, safety=3.0,
                   menzu=0.0, kind=(0.0,) * N_KINDS,
                   kind_n=(0.0,) * N_GAPS).is_pure_eff(), False)
     #: 0.9.203 第 1 条：`menzu` / `value` / `keep` 原来漏在 `is_pure_eff` 外面。
