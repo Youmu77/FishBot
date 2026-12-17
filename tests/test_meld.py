@@ -56,6 +56,9 @@ def test_default_silent():
           (MeldConfig().speed_weight, MeldConfig().points_weight,
            MeldConfig().safety_weight),
           (1.6, 2.4, 1.0))
+    #: v1.1.1 默认自 b6a9aa8 起就是 1.0；2026-12-17 用户定按牌理保留，不许回退。
+    check("默认 danger 乘听牌概率（scale=1.0）",
+          MeldConfig().danger_tenpai_scale, 1.0)
 
 
 # ── 二、防守时默认拒鸣 ──────────────────────────────────────────
