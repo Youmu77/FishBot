@@ -1418,6 +1418,10 @@ class MeldConfig:
         (0.0395, 0.0395, 0.0395, 0.0892, 0.1561, 0.2305, 0.2989, 0.3679, 0.4329, 0.4898, 0.5366, 0.5751, 0.5999, 0.6193, 0.6283, 0.6284, 0.6284, 0.6372, 0.6524, 0.6841),
         (0.3760, 0.3760, 0.3760, 0.3760, 0.5312, 0.6083, 0.6966, 0.7532, 0.7933, 0.8197, 0.8396, 0.8521, 0.8528, 0.8528, 0.8528, 0.8528, 0.8528, 0.8528, 0.8528, 0.8582),
     )
+    #: 打牌层 `danger` 乘「此刻听牌概率」的强度（2026-12-17）：0 = 旧口径
+    #: （把 `fit_danger` 的条件危险度当成已听牌），1 = 全乘（立直 1.0，
+    #: 未立直查 `threat_p[副露数][该家已打牌数]`）。用于 A/B，默认 1.0。
+    danger_tenpai_scale: float = 1.0
     #: threat_p 的巡目分界（旧 _TURN_EDGES）：2026-12-16 由四段改每巡，0..18 各一格。
     threat_turn_edges: tuple[int, ...] = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)
     #: 副露里宝牌的饱和曲线拐点 d/(d+本值)（旧 _DORA_HALF）。
@@ -2082,6 +2086,25 @@ def _turn_bucket(turn: int, cfg: MeldConfig) -> int:
     return len(edges)
 
 
+def tenpai_probability(o, cfg: MeldConfig | None = None) -> float:
+    """这家此刻听牌的概率（0~1）。
+
+    立直家按规则确定听牌 → 1.0；未立直家查 `threat_p[副露数][该家已打牌数]`
+    （`fit_threat.py` 的人类牌谱逐巡表；门清也参与）。
+
+    打牌层把它乘到 `OppView.danger` 上：后者是 `fit_danger.py` 在
+    `shanten == 0` 的样本上拟合的**条件**危险度，不乘听牌概率就把
+    「假设他已听牌」当成了事实。`_threat_of` 是鸣牌层的权重——立直取
+    `riichi_threat`（0.85 的威胁刻度），不是这里的 1.0。
+    """
+    if getattr(o, "riichi", False):
+        return 1.0
+    if cfg is None:
+        cfg = current()
+    n = min(max(getattr(o, "n_melds", 0), 0), len(cfg.threat_p) - 1)
+    return cfg.threat_p[n][_turn_bucket(getattr(o, "n_discards", 0), cfg)]
+
+
 def _threat_of(o, cfg: MeldConfig) -> float:
     """这家施压的程度 = **他此刻听牌的概率** × 宝牌加成。
 
@@ -2096,8 +2119,7 @@ def _threat_of(o, cfg: MeldConfig) -> float:
     """
     if getattr(o, "riichi", False):
         return cfg.riichi_threat
-    n = min(max(getattr(o, "n_melds", 0), 0), len(cfg.threat_p) - 1)
-    base = cfg.threat_p[n][_turn_bucket(getattr(o, "n_discards", 0), cfg)]
+    base = tenpai_probability(o, cfg)
     d = getattr(o, "dora_in_melds", 0)
     return base + (1.0 - base) * d / (d + cfg.threat_dora_half)
 
@@ -2178,6 +2200,7 @@ def opps_from_state(state) -> list:
     riichi = getattr(state, "riichi", None) or [False] * 4
     melds = getattr(state, "melds", None) or ([], [], [], [])
     river = getattr(state, "river", None) or ([], [], [], [])
+    n_dahai = getattr(state, "n_dahai", None)
     dora_ids = dora_set(getattr(state, "dora_markers", ()))
     out = []
     for o in range(4):
@@ -2188,7 +2211,8 @@ def opps_from_state(state) -> list:
         out.append(SimpleNamespace(
             riichi=bool(riichi[o]),
             n_melds=len(melds[o]),
-            n_discards=len(river[o]),
+            n_discards=(int(n_dahai[o]) if n_dahai is not None
+                        else len(river[o])),
             dora_in_melds=n_dora,
         ))
     return out

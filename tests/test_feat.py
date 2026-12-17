@@ -668,6 +668,65 @@ def test_excess_pair_penalty():
           rule_pick, best.tile)
 
 
+def test_tenpai_weighted_danger():
+    """打牌候选的 danger = 条件危险度 × P(听牌)；巡目按全部打牌数算。
+
+    被鸣走的舍牌不在 `river` 里，但 `fit_threat.py` 的巡目数的是全部 `dahai`：
+    `OppView.n_discards` 必须用 `state.n_dahai`，否则会系统性偏早。
+    """
+    print("\n【danger × 听牌概率】")
+    from dataclasses import replace
+    from mjbot import meld
+
+    s = GameState()
+    s.apply({"type": "start_game", "id": 0})
+    s.apply({
+        "type": "start_kyoku", "bakaze": "E", "kyoku": 1, "honba": 0,
+        "kyotaku": 0, "oya": 0, "dora_marker": "1p", "scores": [25000] * 4,
+        "tehais": [["1m", "2m", "3m", "4m", "5m", "6m",
+                    "7p", "8p", "9p", "2s", "3s", "4s", "5s"],
+                   ["1m", "9m", "9p", "1s", "2p", "3p", "4p",
+                    "5p", "6p", "7p", "E", "S", "W"],
+                   ["1m", "1m", "2m", "3m", "4m", "5m", "6m",
+                    "4s", "5s", "6s", "9p", "9p", "N"],
+                   ["2m", "2m", "3p", "3p", "4p", "4p", "5p",
+                    "5p", "6s", "7s", "8s", "W", "W"]]})
+    s.apply({"type": "tsumo", "actor": 0, "pai": "1p"})
+    s.apply({"type": "tsumo", "actor": 1, "pai": "9s"})
+    s.apply({"type": "dahai", "actor": 1, "pai": "1m", "tsumogiri": False})
+    s.apply({"type": "pon", "actor": 2, "target": 1,
+             "pai": "1m", "consumed": ["1m", "1m"]})
+    f = extract(s)
+    check("被鸣走的舍牌仍计入巡目：1 号位 n_discards = 1（river 空）",
+          (f.opps[0].n_discards, len(f.opps[0].river)), (1, 0))
+    check("未立直门清 t1 的听牌概率 = threat_p[0][1]",
+          meld.tenpai_probability(f.opps[0]), meld.current().threat_p[0][1])
+    check("立直家的听牌概率 = 1.0",
+          meld.tenpai_probability(replace(f.opps[0], riichi=True)), 1.0)
+    check("副露 1 家的听牌概率 = threat_p[1][0]",
+          meld.tenpai_probability(f.opps[1]), meld.current().threat_p[1][0])
+    ok_p = True
+    nonzero = False
+    for o in f.self.options:
+        want = tuple(op.danger(o.tile) * meld.tenpai_probability(op)
+                     for op in f.opps)
+        if any(abs(a - b) > 1e-12 for a, b in zip(o.danger, want)):
+            ok_p = False
+        nonzero |= max(want) > 0
+    check("候选 danger = 三家条件危险度 × 各自听牌概率", ok_p, True)
+    check("这组候选确实有非零危险度（不是全 0 的假通过）", nonzero, True)
+    old = meld.current()
+    meld.configure(danger_tenpai_scale=0.0)
+    try:
+        f0 = extract(s)
+        off_ok = all(tuple(o.danger) == tuple(op.danger(o.tile)
+                                              for op in f0.opps)
+                     for o in f0.self.options)
+    finally:
+        meld.configure(cfg=old)
+    check("danger_tenpai_scale=0 → 回到 raw 条件危险度", off_ok, True)
+
+
 if __name__ == "__main__":
     #: **整份测试按 `pool_k=0` 跑**（2026-12-13）。默认 `Weights()` 的半径是 2，
     #: 池子里会多出向听更差的候选，`test_banned_kuikae` 那类「候选恰好 N 个」
@@ -680,6 +739,7 @@ if __name__ == "__main__":
     try:
         test_tenpai()
         test_keep_safe()
+        test_tenpai_weighted_danger()
         test_excess_pair_penalty()
         test_fourteen_not_used()
         test_genbutsu_and_suji()

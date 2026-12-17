@@ -753,7 +753,11 @@ class DiscardOption:
     #: `safety_keep` 的 Scope 才会填。
     keep_safe: int = 0
 
-    #: 对三家的危险度，**按相对座位排：下家 → 对家 → 上家**。
+    #: 对三家的**期望**危险度，**按相对座位排：下家 → 对家 → 上家**。
+    #:
+    #: = `OppView.danger(tile)`（`fit_danger` 在 `shanten == 0` 上拟合的
+    #: 条件危险度）× `meld.tenpai_probability`（立直 1.0，未立直查
+    #: `threat_p[副露数][该家已打牌数]`）。见 `feat._discard_options`。
     #:
     #: 这个顺序不是随意的：`Scope.cap_tuple()` 和 `KeepRule.seats` 都用相对座位，
     #: 三边要能直接 `zip` 起来逐家比。`Features.opps` 也是这个顺序（见 `feat.extract`）。

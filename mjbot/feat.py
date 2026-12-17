@@ -47,6 +47,7 @@ from .danger import (HALF5 as _HALF5, HALF_IN as _HALF_IN,
                      HALF_OUT as _HALF_OUT, NO_SUJI as _NO_SUJI,
                      ONE_SUJI as _ONE_SUJI, TURN_WEIGHT, danger_of,
                      honor_danger)
+from .meld import current as _meld_current, tenpai_probability
 from .planner import rank_of as _rank_of
 from .potential import (YAKU_KEYS, current as _potential_current,
                          dora_types, standard_beats_chiitoi,
@@ -143,6 +144,8 @@ class OppView:
 
     #: 舍牌河，按打牌顺序
     river: tuple[int, ...]
+    #: 该家已打出的总张数（含被鸣走的；`state.n_dahai`）。
+    #: `threat_p` 的巡目用这个，不用 `len(river)`——被鸣走的舍牌也是他打过一张。
     n_discards: int
 
     riichi: bool
@@ -399,6 +402,15 @@ def _discard_options(state, counts: list[int], seen: list[int],
     #: 同一批副露的**结构**版本：三暗刻 / 四暗刻要 `kind`（碰和暗杠在平铺
     #: 的 id 里长得一样）。两个都传，各取所需。
     _my_meld_struct = list(state.melds[state.me or 0])
+    #: 打牌候选的 danger 要乘「此刻听牌概率」：`fit_danger` 的样本只取
+    #: `shanten == 0` 的对手，所以 `o.danger(tile)` 是**条件**危险度；
+    #: 立直家按规则 1.0，未立直家按 `threat_p[副露数][该家已打牌数]`。
+    #: `danger_tenpai_scale` 是 A/B 用的强度：0 = 旧口径，1 = 全乘。
+    _mcfg = _meld_current()
+    _tenpai_p = tuple(
+        1.0 - _mcfg.danger_tenpai_scale
+        * (1.0 - tenpai_probability(o, _mcfg))
+        for o in opps)
 
     #: **2026-12-13：候选池不再按向听硬筛。** 只按 `Weights.pool_k` 取半径，
     #: 两个向听（合并 / 面子手）都进 `score_option` 罚分。原来这里先
@@ -529,7 +541,7 @@ def _discard_options(state, counts: list[int], seen: list[int],
             n_dora=n_dora,
             tile_kind=tile_kind(tile, seat_wind, round_wind),
             kind_n=kn,
-            danger=tuple(o.danger(tile) for o in opps),
+            danger=tuple(o.danger(tile) * p for o, p in zip(opps, _tenpai_p)),
             keep_safe=keep_safe,
         )
         drawn_kind = tile == state.drawn
@@ -623,6 +635,7 @@ def counts_nonzero(counts: list[int]) -> list[int]:
 def _opp_view(state, seat: int) -> OppView:
     river = tuple(state.river[seat])
     melds = state.melds[seat]
+    n_dahai = getattr(state, "n_dahai", None)
     genbutsu = set(river)
     #: 对这位对手**安全**的牌 = 他打过的全部（含被吃碰杠拿走的，所以用
     #: `all_discards` 而不是 `river`）+ 他立直后别人打出的（後物）。
@@ -635,7 +648,7 @@ def _opp_view(state, seat: int) -> OppView:
         seat=seat,
         n_melds=len(melds),
         river=river,
-        n_discards=len(river),
+        n_discards=int(n_dahai[seat]) if n_dahai is not None else len(river),
         riichi=state.riichi[seat],
         # 别家的立直宣言牌 state 没单独记，但它在牌河里（立直宣言牌一定进牌河），
         # 所以 `genbutsu` 里已经包含了它，不用另外补。
