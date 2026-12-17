@@ -242,7 +242,8 @@ def main() -> int:
     #: 40 场冒烟四档逐位相同才暴露）。提成字段之后这里钉四件事。
     from mjbot import act
 
-    check("出厂 discard_w = 8.0", winrate.WinRateConfig().discard_w, 8.0)
+    _dw = winrate.WinRateConfig().discard_w
+    check("出厂 discard_w = 19.5441（v1.1.2 联合重标）", _dw, 19.5441)
     #: **2026-12-12 11:3x：用户定默认开。** 依据不是战绩——0.9.207（8,000 半场、
     #: `discard_w` 6/8/10/12）四档两两 |t| 全 < 2；0.9.208（两组 3:1）显示开关对
     #: 自身战绩无可测差异。开它的理由是「引入变量换灵活性 + 线上 winrate 更可能
@@ -255,7 +256,7 @@ def main() -> int:
     #: 出厂档下速度维由和率承担：`eff` 置 0、`winrate` 给 `discard_w`。
     _sw = act._speed_weights(Weights())
     check("出厂档下 eff 置 0", _sw.eff, 0.0)
-    check("出厂档下 winrate = 8.0（与硬编码时期逐位相同）", _sw.winrate, 8.0)
+    check("出厂档下 winrate = discard_w", _sw.winrate, _dw)
     #: **2026-12-12 22:5x：`plan.speed` 的调节从 `eff` 迁到 `winrate`。**
     #: 此前 `_plan_weights` 把它乘在 `eff` 上、而 `_speed_weights` 无条件把 `eff`
     #: 置 0——planner 的速度分量在默认档下**从来没生效过**。这几条钉住新行为。
@@ -266,13 +267,13 @@ def main() -> int:
 
     check("plan=None 时和旧行为逐位相同",
           (act._speed_weights(Weights()).eff, act._speed_weights(Weights()).winrate),
-          (0.0, 8.0))
+           (0.0, _dw))
     check("speed=1.0 恒等",
-          act._speed_weights(Weights(), _repl(_pl.OPEN_PLAN, speed=1.0)).winrate, 8.0)
+          act._speed_weights(Weights(), _repl(_pl.OPEN_PLAN, speed=1.0)).winrate, _dw)
     _lo = act._speed_weights(Weights(), _repl(_pl.OPEN_PLAN, speed=0.8))
     _hi = act._speed_weights(Weights(), _repl(_pl.OPEN_PLAN, speed=1.4))
-    check("speed<1（落后、该凶）降低和率权重", round(_lo.winrate, 3), 6.4)
-    check("speed>1（领先、该稳）抬高和率权重", round(_hi.winrate, 3), 11.2)
+    check("speed<1（落后、该凶）降低和率权重", round(_lo.winrate, 3), round(_dw * 0.8, 3))
+    check("speed>1（领先、该稳）抬高和率权重", round(_hi.winrate, 3), round(_dw * 1.4, 3))
     check("两条路都把 eff 置 0（速度维由和率承担）",
           (_lo.eff, _hi.eff), (0.0, 0.0))
     #: **2026-12-12 23:5x 退回。** `eff` 恢复那条腿（`plan.speed` 乘上去、
@@ -288,7 +289,7 @@ def main() -> int:
                                                 speed_from_plan=False))
     check("speed_from_plan=False 是纯 A/B 出口：winrate 恒为 discard_w",
           act._speed_weights(Weights(),
-                             _repl(_pl.OPEN_PLAN, speed=0.8)).winrate, 8.0)
+                             _repl(_pl.OPEN_PLAN, speed=0.8)).winrate, _dw)
     winrate.configure(cfg=winrate.WinRateConfig(discard=True, discard_w=12.0))
     check("discard_w=12 生效", act._speed_weights(Weights()).winrate, 12.0)
     winrate.configure(cfg=winrate.WinRateConfig(discard=False))

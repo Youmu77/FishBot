@@ -593,7 +593,8 @@ def _plan_weights(plan, state=None) -> Weights:
     # 噪声内）。固定对手 300 场那批独立的数：1.0 +6.638 / 1.2 +6.472 / 1.5 +6.803，
     # 同样三点不可分。
     if value.current().enabled and not w.value:
-        w = replace(w, value=1.4)
+        #: 2026-12-17 v1.1.2：E+sum 联合条件 logit 重标 1.4 → 1.1616。
+        w = replace(w, value=1.1616)
     # **`MJ_KIND_SCALE` 实验开关 2026-12-11 删了。** 它把 `kind` 整张表乘一个系数，
     # 用来量「牌种权重压过速度」占多少——当时就写着「量完就删」，但一直留着。
     # 要复现那批数字：`kind` 是 `Weights` 的字段，`replace(w, kind=...)` 就能改。

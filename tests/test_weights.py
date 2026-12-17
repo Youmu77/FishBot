@@ -21,8 +21,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from types import SimpleNamespace
+
 from mjbot import rule
-from mjbot.rule import DEFAULT_WEIGHTS, Weights
+from mjbot.rule import DEFAULT_WEIGHTS, Weights, score_option
 
 ok = 0
 fail = 0
@@ -58,7 +60,7 @@ def test_single_source():
         return
     check("DEFAULT_WEIGHTS == Weights()", DEFAULT_WEIGHTS, Weights())
     check("派生用的底稿也是 Weights()", rule._BASE_WEIGHTS, Weights())
-    check("Weights.menzu 默认 2.3（2026-12-17 用户按 group4 判读）", Weights().menzu, 2.3)
+    check("Weights.menzu 默认 5.0878（v1.1.2 E+sum 联合重标）", Weights().menzu, 5.0878)
 
     # 逐个字段点名，失败时能直接看出是哪一项漂了
     for name in ("eff", "struct", "yaku", "tsumogiri", "dora", "red",
@@ -102,9 +104,24 @@ def test_frozen():
         check("frozen：赋值抛异常", False, True)
 
 
+def test_danger_sum():
+    """2026-12-17 v1.1.2：多对手 danger 聚合从 max 改 sum。"""
+    print("\n【三家 danger 求和】")
+    w = Weights(safety=1.0, eff=0.0, value=0.0, struct=0.0, menzu=0.0,
+                yaku=0.0, shanten=0.0, shanten_std=0.0, winrate=0.0,
+                tsumogiri=0.0, dora=0.0, red=0.0, kind=(0.0,) * 16,
+                kind_n=(0.0,) * 10, suit=(0.0, 0.0, 0.0))
+    o = SimpleNamespace(
+        effective=0.0, value=0.0, win_p=0.0, shape=0.0, menzu=0.0,
+        yaku=0.0, is_drawn=False, n_dora=0, is_red=False, tile_kind=0,
+        kind_n=-1, suit=0, tile=0, danger=(1.0, 2.0, 3.0))
+    check("三家 danger 求和（不再取 max）", round(score_option(o, w), 6), -6.0)
+
+
 if __name__ == "__main__":
     test_single_source()
     test_red_near_dora()
     test_frozen()
+    test_danger_sum()
     print(f"\n{ok + fail} 项：{ok} 通过，{fail} 失败")
     sys.exit(0 if fail == 0 else 1)
