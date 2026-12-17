@@ -1,20 +1,23 @@
 """危险度查表的量纲、筋状态、字牌分档与 OppView 接线。
 
-数值来自 `danger.CURVES` / `HONOR`（2026-12-16 全量拟合）；这里钉的是操作口径：
-1.0 还是 12.8% 的锚、CAP 2.0、半筋外侧比内侧危险、字牌按 (kind, m, n)、
+数值来自 `danger.CURVES` / `HONOR_ALPHA`、`HONOR_TURN_MN`、`HONOR_TURN_KIND`
+（2026-12-16 数牌、2026-12-17 字牌巡目全量拟合）；这里钉的是操作口径：
+1.0 还是 12.8% 的锚、CAP 2.0、半筋外侧比内侧危险、字牌按 (kind, m, n, 巡目) 的 26 参数 logistic、
 z = n_suji_passed + 0.3 × 已打牌数。改表不该让这些挂。
 """
 from __future__ import annotations
 
+import math
 import sys
 from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mjbot.danger import (CAP, HALF5, HALF_IN, HALF_OUT, HONOR, MN_FIX,
-                          NO_SUJI, NORM, ONE_SUJI, TURN_WEIGHT, WALL_FAR,
-                          WALL_NEAR, danger_of, honor_danger, raw)
+from mjbot.danger import (CAP, HALF5, HALF_IN, HALF_OUT, HONOR_ALPHA,
+                          HONOR_TURN_KIND, HONOR_TURN_MN, MN_FIX, NO_SUJI, NORM,
+                          ONE_SUJI, TURN_WEIGHT, WALL_FAR, WALL_NEAR, danger_of,
+                          honor_danger, raw)
 from mjbot.feat import extract
 from mjbot.state import GameState
 
@@ -109,7 +112,20 @@ def main() -> int:
               for k in range(1, 10) for st in (NO_SUJI, ONE_SUJI)
               for z in (0, 5, 10, 15, 20)) <= CAP, True)
 
-    print("\n【字牌：kind 11~15 × m 已出现枚（含自己手牌）× n 自己手牌枚】")
+    print("\n【字牌：kind 11~15 × m 已出现枚（含自己手牌）× n 自己手牌枚 × 巡目（26 参数 logistic）】")
+
+    def _sig(z):
+        return 1.0 / (1.0 + math.exp(-z))
+
+    def _honor_formula(kind, m, n, turn):
+        if m == 3:
+            alpha = HONOR_ALPHA[(0, 3, n)]
+            slope = HONOR_TURN_MN[(3, 0)]
+        else:
+            alpha = HONOR_ALPHA[(kind, m, n)]
+            slope = HONOR_TURN_MN[(m, n)] + HONOR_TURN_KIND.get(kind, 0.0)
+        return min(CAP, 10.0 * _sig(alpha + slope * turn) / NORM)
+
     check("客风 m1n1 < 场风 m1n1 < 自风 m1n1",
           honor_danger(11, 1, 1) < honor_danger(13, 1, 1) < honor_danger(12, 1, 1),
           True)
@@ -118,14 +134,35 @@ def main() -> int:
     check("可见枚越多越安全：m1 > m2 > m3 > m4",
           honor_danger(15, 1, 1) > honor_danger(15, 2, 1)
           > honor_danger(15, 3, 1) > honor_danger(15, 4, 1), True)
-    check("三元 m1n1 ≈ 0.65", round(honor_danger(15, 1, 1), 2), 0.65)
-    check("m=4 暂记 0（含三元 m4n3）；拟合原始值保留",
-          (max(honor_danger(k, 4, n) for k in (11, 12, 13, 14, 15)
-               for n in (1, 2, 3, 4)), HONOR.get((15, 4, 3))),
-          (0.0, 0.001))
-    check("所有字牌格都不超过 CAP",
-          max(honor_danger(k, m, n) for k in (11, 12, 13, 14, 15)
-              for m in range(1, 5) for n in range(1, m + 1)) <= CAP, True)
+    check("三元 m1n1 turn=0 基线 ≈ 0.17（不再是旧边缘值 0.65）",
+          round(honor_danger(15, 1, 1), 2), 0.17)
+    check("同一格随巡目加深严格变危险（未封顶前）",
+          honor_danger(11, 1, 1, 0) < honor_danger(11, 1, 1, 5)
+          < honor_danger(11, 1, 1, 10) < honor_danger(11, 1, 1, 15)
+          < honor_danger(11, 1, 1, 20), True)
+    check("晚巡撞 CAP（自风 m1n1 t=30 → 2.0）", honor_danger(12, 1, 1, 30), CAP)
+    check("m<3 公式 = α + (β_mn + δ_kind)·turn",
+          round(honor_danger(15, 1, 1, 10), 10), round(_honor_formula(15, 1, 1, 10), 10))
+    check("连风无额外斜率（δ 缺省 0）",
+          round(honor_danger(14, 1, 1, 10), 10),
+          round(min(CAP, 10.0 * _sig(HONOR_ALPHA[(14, 1, 1)] + HONOR_TURN_MN[(1, 1)] * 10) / NORM), 10))
+    _m1n1_slopes = [HONOR_TURN_MN[(1, 1)] + HONOR_TURN_KIND.get(k, 0.0) for k in (14, 13, 15, 12, 11)]
+    check("m1n1 巡目斜率排序：连风 > 场风 > 三元 > 自风 > 客风",
+          _m1n1_slopes == sorted(_m1n1_slopes, reverse=True), True)
+    check("m=3 只点单骑、kind 合并：同 n、同巡目下 5 kind 危险度完全相同",
+          len({round(honor_danger(k, 3, 2, 9), 12) for k in (11, 12, 13, 14, 15)}), 1)
+    check("m=3 n 仍分档（n=2 与 n=1 不同）",
+          honor_danger(11, 3, 2, 9) != honor_danger(11, 3, 1, 9), True)
+    check("m=3 公式 = α[0,3,n] + β_m3·turn（不加 kind 修正）",
+          round(honor_danger(12, 3, 2, 9), 10), round(_honor_formula(12, 3, 2, 9), 10))
+    check("m=4 暂记 0（含三元 m4n3）；模型不含 m=4 格",
+          (max(honor_danger(k, 4, n, t) for k in (11, 12, 13, 14, 15)
+               for n in (1, 2, 3, 4) for t in (0, 10, 20)),
+           [c for c in HONOR_ALPHA if c[1] >= 4]),
+          (0.0, []))
+    check("所有字牌格（m<4）在 t=0..20 都不超过 CAP",
+          max(honor_danger(k, m, n, t) for k in (11, 12, 13, 14, 15)
+              for m in range(1, 4) for n in range(1, m + 1) for t in range(0, 21)) <= CAP, True)
 
     print("\n【OppView.danger：风位 / 可见数 / n_dahai 都接进来了】")
     s = GameState()
@@ -191,6 +228,10 @@ def main() -> int:
     own_e = [0] * 34; own_e[27] = 1               # 自己 1 张东，座位/场风都是东 → 连风
     h5 = replace(h4, own=tuple(own_e), seen=tuple([0] * 34))
     check("连风走 kind 14", h5.danger(27) == honor_danger(14, 1, 1), True)
+    h1_t10 = replace(h1, n_dahai=10)
+    check("字牌也吃 n_dahai：h1(n_dahai=10).danger(28) == honor_danger(12,1,1,10)",
+          round(h1_t10.danger(28), 6), round(honor_danger(12, 1, 1, 10), 6))
+    check("n_dahai 变大 → 字牌更危险", h1_t10.danger(28) > h1.danger(28), True)
 
     print("\n【危险度因子表.md：每张表的列数与表头一致，数据格不为空】")
     root = Path(__file__).resolve().parents[1]

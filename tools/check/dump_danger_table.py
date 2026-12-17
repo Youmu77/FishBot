@@ -3,19 +3,21 @@
     python tools/check/dump_danger_table.py
 
 表里是**原始值**（实测概率 × 10）。归一化值 = min(2.0, 原始值 ÷ NORM)。
-改 `CURVES` / `HONOR` 之后重跑，表跟着变。
+改 `CURVES` / `HONOR_ALPHA` / `HONOR_TURN_MN` / `HONOR_TURN_KIND` 之后重跑，表跟着变。
 """
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from mjbot.danger import (CAP, CURVES, HALF5, HALF_IN, HALF_OUT, HONOR,
-                          MN_FIX, NORM, NO_SUJI, ONE_SUJI, TURN_WEIGHT,
-                          WALL_FAR, WALL_NEAR, danger_of, honor_danger, raw)
+from mjbot.danger import (CAP, CURVES, HALF5, HALF_IN, HALF_OUT, HONOR_ALPHA,
+                          HONOR_TURN_KIND, HONOR_TURN_MN, MN_FIX, NORM, NO_SUJI,
+                          ONE_SUJI, TURN_WEIGHT, WALL_FAR, WALL_NEAR, danger_of,
+                          honor_danger, raw)
 from mjbot.rule import KIND_NAMES
 
 COLS = (0, 3, 6, 9, 12, 15, 18, 20)
@@ -35,7 +37,7 @@ def main() -> int:
     add("# 危险度因子表")
     add("")
     add("由 `tools/check/dump_danger_table.py` 从 `mjbot/danger.py` 生成。改 "
-        "`CURVES` / `HONOR` 后重跑，表跟着变。")
+        "`CURVES` / `HONOR_ALPHA` / `HONOR_TURN_MN` / `HONOR_TURN_KIND` 后重跑，表跟着变。")
     add("")
     add("**表里是原始值**（实测放铳率 × 10，1.28 ↔ 12.8%）。")
     add(f"归一化值 = min({CAP:g}, 原始值 ÷ 1.28)。例外：字牌 m=4 一律暂记为 0（只点国士；见下）。")
@@ -77,24 +79,72 @@ def main() -> int:
     add("6 外 9.45% vs 内 8.58%。5 两侧全量 9.07% vs 9.13%，无差，合成 HALF5。")
     add("")
 
-    add("## 四、字牌：kind × m × n（原始值）")
+    add("## 四、字牌：26 参数 logistic（2026-12-17 全量重拟合）")
     add("")
-    add("`m` = 已出现枚（`all_seen()` 的可见数 + 自己手牌），`n` = 自己手牌里的枚数。")
-    add("字牌没有筋，**不进 z**。kind 11 客风 / 12 自风 / 13 场风 / 14 连风 / 15 三元。")
+    add("`m` = 已出现枚（`all_seen()` 的可见数 + 自己手牌），`n` = 自己手牌里的枚数；")
+    add("`turn` = 打牌者已打出的张数（0 起，与数牌 `z` 里的巡目同口径）。")
+    add("kind 11 客风 / 12 自风 / 13 场风 / 14 连风 / 15 三元。")
+    add("字牌没有筋，**不进 z**；m>=4 一律暂记为 0（只点国士；待读牌模块设计完成后调整，见 `待办事项.md`）。")
     add("")
-    add("| 牌种 | m1n1 | m2n1 | m2n2 | m3n1 | m3n2 | m3n3 | m4n1 | m4n2 | m4n3 | m4n4 |")
-    add("|---|---|---|---|---|---|---|---|---|---|---|")
+    add("    m<3：logit p = α[kind,m,n] + β_mn[m,n] × turn + δ_kind × turn")
+    add("    m=3：logit p = α[0,3,n] + β_m3 × turn   （只点单骑，kind 合并、不区分是否役牌；n 仍分档）")
+    add("    原始值 = p × 10；归一化危险度 = min(2.0, 原始值 / 1.28)")
+    add("")
+    add("### 4.1 截距 α（logit，turn=0 基线）")
+    add("")
+    add("| 牌种 | m1n1 | m2n1 | m2n2 | m3n1 | m3n2 | m3n3 |")
+    add("|---|---|---|---|---|---|---|")
     for k in (11, 12, 13, 14, 15):
-        cells = [f"{HONOR.get((k, m, n), 0.0):g}" for m in range(1, 5) for n in range(1, m + 1)]
+        cells = [f"{HONOR_ALPHA[(k, m, n)]:.6f}" for m, n in ((1, 1), (2, 1), (2, 2))] + ["—"] * 3
+        add(_row(KIND_NAMES[k], cells))
+    add(_row("合并（m=3，只点单骑）", ["—"] * 3 + [f"{HONOR_ALPHA[(0, 3, n)]:.6f}" for n in (1, 2, 3)]))
+    add("")
+    add("### 4.2 巡目斜率（logit / 巡）")
+    add("")
+    add("`HONOR_TURN_MN`（连风基准；`(3,0)` 表示 m=3 合并）：")
+    add("")
+    add("| (m,n) 组 | β_mn | OR/巡 |")
+    add("|---|---:|---:|")
+    for (m, n) in ((1, 1), (2, 1), (2, 2), (3, 0)):
+        b = HONOR_TURN_MN[(m, n)]
+        lab = "m=3（合并，任意 n）" if (m, n) == (3, 0) else f"m{m}n{n}"
+        add(f"| {lab} | {b:.6f} | {math.exp(b):.4f} |")
+    add("")
+    add("`HONOR_TURN_KIND`（kind 额外斜率 δ_kind，相对连风 14；只对 m<3 生效）：")
+    add("")
+    add("| 牌种 | δ_kind |")
+    add("|---|---:|")
+    for k in (11, 12, 13, 15):
+        add(f"| {KIND_NAMES[k]} | {HONOR_TURN_KIND[k]:.6f} |")
+    add("| 连风（基准） | 0 |")
+    add("")
+    add("实际斜率 β = β_mn + δ_kind（m<3）：")
+    add("")
+    add("| 牌种 | m1n1 | m2n1 | m2n2 |")
+    add("|---|---:|---:|---:|")
+    for k in (11, 12, 13, 14, 15):
+        cells = [f"{HONOR_TURN_MN[(m, n)] + HONOR_TURN_KIND.get(k, 0.0):.6f}"
+                 for m, n in ((1, 1), (2, 1), (2, 2))]
         add(_row(KIND_NAMES[k], cells))
     add("")
-    m4_nz = "、".join(f"{KIND_NAMES[k]} m4n{n}={v:g}"
-                     for (k, m, n), v in sorted(HONOR.items())
-                     if m == 4 and v)
-    add("m=4 的格一律暂记为 0（只点国士；待读牌模块设计完成后调整，见 `待办事项.md`）；"
-        f"原始值表照实测保留（仅{m4_nz or '无'} 非零），`honor_danger` 对 m=4 一律返回 0。"
-        "m 越多越安全；")
-    add("同一 m 下 n 越大越危险（m=2：n=1 2.19% → n=2 4.81%）。")
+    add(f"m=3（kind 合并）：β_m3 = {HONOR_TURN_MN[(3, 0)]:.6f}"
+        f"（OR/巡 {math.exp(HONOR_TURN_MN[(3, 0)]):.4f}），所有 kind 共用。")
+    add("")
+    add("### 4.3 典型巡目的归一化危险度（`honor_danger`；min(2.0, 10p/1.28)）")
+    add("")
+    add("| 格位 | t=0 | t=5 | t=10 | t=14 | t=18 |")
+    add("|---|---:|---:|---:|---:|---:|")
+    for k in (11, 12, 13, 14, 15):
+        for m, n in ((1, 1), (2, 1), (2, 2)):
+            add(f"| {KIND_NAMES[k]} m{m}n{n} | "
+                + " | ".join(f"{honor_danger(k, m, n, t):.3f}" for t in (0, 5, 10, 14, 18)) + " |")
+    for n in (1, 2, 3):
+        add(f"| 合并 m3n{n} | "
+            + " | ".join(f"{honor_danger(11, 3, n, t):.3f}" for t in (0, 5, 10, 14, 18)) + " |")
+    add("")
+    add("m=3 只点单骑，不区分是否役牌，所以 5 kind 合并；同一 m=3 下 n 越大越危险。"
+        "m 越多越安全（turn=0 下三元 m1n1 > m2n1 > m3n1）。")
+    add("m=4 一律暂记 0（只点国士；待读牌模块设计完成后调整，见 `待办事项.md`）。")
     add("")
 
     add("## 五、数字牌 (m, n, 壁) 修正（2026-12-16 全量拟合）")
@@ -152,14 +202,14 @@ def main() -> int:
     ):
         add(f"| {label} | {danger_of(k, st, z):.2f} |")
     add("")
-    add("| 字牌 | 归一化值 |")
-    add("|---|---|")
+    add("| 字牌格 | t=0 | t=10 | t=18 |")
+    add("|---|---:|---:|---:|")
     for label, k, m, n in (("客风 m1n1", 11, 1, 1), ("自风 m1n1", 12, 1, 1),
                           ("场风 m1n1", 13, 1, 1), ("连风 m1n1", 14, 1, 1),
                           ("三元 m1n1", 15, 1, 1), ("三元 m2n1", 15, 2, 1),
                           ("三元 m2n2", 15, 2, 2), ("三元 m3n3", 15, 3, 3),
                           ("三元 m4n1", 15, 4, 1)):
-        add(f"| {label} | {honor_danger(k, m, n):.2f} |")
+        add(f"| {label} | " + " | ".join(f"{honor_danger(k, m, n, t):.2f}" for t in (0, 10, 18)) + " |")
     add("")
     pts = [(v, k, st, z) for (k, st), cv in CURVES.items() for z, v in cv]
     top_v, top_k, top_st, top_z = max(pts)
@@ -174,7 +224,7 @@ def main() -> int:
     add("## 七、这张表**没有**包含的")
     add("")
     add("- **壁与剩余枚数**已并入第五节（`MN_FIX` / `WALL_NEAR` / `WALL_FAR`）；上面的一~四节只是底表。")
-    add("- **字牌的 z/巡目**：字牌只按 kind×m×n；数牌才带 z。")
+    add("- **字牌的筋/壁**：字牌没有筋、壁项；巡目已并入第四节的 logistic（不进数牌 z 曲线）；m=4 暂记 0。")
     add("- **对方打点/役种**、**读牌**：都不在 `danger()` 里。")
     add("")
 

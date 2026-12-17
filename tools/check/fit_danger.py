@@ -16,9 +16,12 @@
   `测试报告/危险度-数据探索-2026-12-16.md` 第六节）。按 **state × kind × 整数 z**
   聚合；weighted PAVA 单调化；样本 < 500 的尾格不纳入（超出按末格封顶）。
   23 条曲线 = 无筋 9 + 一筋 9 + 半筋外/内（4/6）+ 半筋 5（两侧合并）。
-- **字牌**：按 (kind 11~15, m 已出现枚含自己手牌, n 自己手牌枚) 的实测格原样出表。
-  m = 全场可见（`all_seen()`，不含自己手牌）+ 自己手牌；n = 自己手牌枚数。
-  **字牌不进 z**。
+- **字牌**：**26 参数 logistic**（2026-12-17 全量重拟合）。`logit p = α_cell + β_mn × turn + δ_kind × turn`
+  （m<3）；m=3 只点单骑、kind 合并为 `(0,3,n)`，斜率只用 `β_m3`、不加 `δ_kind`。
+  18 个截距 = m<3 的 5 kind × 3 个 (m,n) + m=3 的 3 个 n；4 个 (m,n) 组斜率
+  `(1,1)/(2,1)/(2,2)/(3,0)`；4 个 kind 额外斜率（客/自/场/三元，相对连风 0）。
+  m>=4 不进模型，运行时仍暂记 0。m = 全场可见（`all_seen()`，不含自己手牌）+ 自己手牌；
+  n = 自己手牌枚数；turn = 打牌者已打张数（同数牌）。字牌不进 z。
 - 原始值 = 概率 × 10（1.28 对应 12.8%）；`danger = min(2.0, 原始值 / 1.28)`。
 """
 from __future__ import annotations
@@ -28,6 +31,9 @@ import sys
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+
+import numpy as np
+from scipy.optimize import minimize
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -199,7 +205,7 @@ def _pava(xs, ws):
 
 
 def aggregate(tot):
-    """原始 Counter → 数牌 (state,kind,z) 与字牌 (kind,m,n) 的 n / hit。"""
+    """原始 Counter → 数牌 (state,kind,z) 与字牌 (turn,kind,m,n) 的 n / hit。"""
     num = defaultdict(lambda: [0, 0])
     hon = defaultdict(lambda: [0, 0])
     for k, v in tot.items():
@@ -217,7 +223,7 @@ def aggregate(tot):
             a = num[(st, int(f[3]), z)]
             a[0] += v; a[1] += t
         else:
-            a = hon[(int(f[3]), int(f[4]), int(f[5]))]
+            a = hon[(int(f[1]), int(f[3]), int(f[4]), int(f[5]))]
             a[0] += v; a[1] += t
     return num, hon
 
@@ -236,11 +242,78 @@ def fit_curves(num):
     return out
 
 
+#: 字牌 26 参数 logistic：18 格截距 + 4 个 (m,n) 组斜率 + 4 个 kind 额外斜率（相对连风 14）。
+HONOR_KINDS = (11, 12, 13, 14, 15)
+HONOR_KIND_EXTRA = (11, 12, 13, 15)
+HONOR_MN = ((1, 1), (2, 1), (2, 2), (3, 0))      # (3,0) = m=3（kind 合并，任意 n）
+
+
+def honor_cells():
+    """18 个截距的键顺序：m<3 的 5 kind × 3 个 (m,n)，再 m=3 的 n=1/2/3（kind=0 表示合并）。"""
+    out = []
+    for kind in HONOR_KINDS:
+        for m, n in ((1, 1), (2, 1), (2, 2)):
+            out.append((kind, m, n))
+    for n in (1, 2, 3):
+        out.append((0, 3, n))
+    return out
+
+
+def honor_cell(kind, m, n):
+    """m=3 时 kind 合并为 0（只点单骑，不区分是否役牌）；m<3 原样保留 kind。"""
+    return (0, 3, n) if m == 3 else (kind, m, n)
+
+
 def fit_honor(hon):
-    """→ {(kind, m, n): 原始值}；实测格原样（四舍五入到 0.001）。"""
-    out = {}
-    for (kind, m, n), (nn, tt) in sorted(hon.items()):
-        out[(kind, m, n)] = round(tt / nn * 10, 3)
+    """字牌 26 参数 logistic：18 截距 + 4 个 (m,n) 组斜率 + 4 个 kind 额外斜率。
+
+    hon: {(turn, kind, m, n): [N, hits]}（aggregate 输出）。
+    只用 1<=m<4、1<=n<=m 的行；m>=4 仍按运行时口径记 0，不在拟合内。
+    返回 alpha / turn_mn / turn_kind 与 N、hits、k、dev、aic。
+    """
+    cells = honor_cells()
+    ci = {c: i for i, c in enumerate(cells)}
+    rows = []
+    for (turn, kind, m, n), (nn, tt) in sorted(hon.items()):
+        if m < 1 or m > 3 or n < 1 or n > m:
+            continue
+        rows.append((turn, kind, m, n, nn, tt))
+    base_mn = len(cells)
+    base_kind = base_mn + len(HONOR_MN)
+    X = np.zeros((len(rows), base_kind + len(HONOR_KIND_EXTRA)))
+    N = np.zeros(len(rows))
+    Y = np.zeros(len(rows))
+    for r, (turn, kind, m, n, nn, tt) in enumerate(rows):
+        X[r, ci[honor_cell(kind, m, n)]] = 1.0
+        X[r, base_mn + (len(HONOR_MN) - 1 if m == 3 else HONOR_MN.index((m, n)))] = turn
+        if m < 3 and kind in HONOR_KIND_EXTRA:
+            X[r, base_kind + HONOR_KIND_EXTRA.index(kind)] = turn
+        N[r] = nn
+        Y[r] = tt
+
+    def obj(w):
+        eta = X @ w
+        nll = float(np.sum(N * np.logaddexp(0.0, eta) - Y * eta))
+        p = 1.0 / (1.0 + np.exp(-eta))
+        return nll, X.T @ (N * p - Y)
+
+    res = minimize(obj, np.zeros(X.shape[1]), jac=True, method="L-BFGS-B",
+                   options={"maxiter": 20000, "gtol": 1e-10, "ftol": 1e-15, "maxls": 50})
+    if not res.success:
+        raise RuntimeError(f"字牌 logistic 未收敛：{res.message}")
+    w = res.x
+    nll, _ = obj(w)
+    k = len(w)
+    out = {"alpha": {}, "turn_mn": {}, "turn_kind": {}}
+    for i, c in enumerate(cells):
+        out["alpha"][c] = round(float(w[i]), 6)
+    for i, mn in enumerate(HONOR_MN):
+        out["turn_mn"][mn] = round(float(w[base_mn + i]), 6)
+    for i, kind in enumerate(HONOR_KIND_EXTRA):
+        out["turn_kind"][kind] = round(float(w[base_kind + i]), 6)
+    out.update({"n": int(N.sum()), "hits": int(Y.sum()), "k": k,
+                "dev": round(2 * nll, 2), "aic": round(2 * nll + 2 * k, 2),
+                "rows": len(rows)})
     return out
 
 
@@ -250,10 +323,15 @@ def _literal(curves, honor):
         body = ", ".join(f"({z}, {v:g})" for z, v in pts)
         lines.append(f"    ({kind}, {STATE_NAMES[STATE_ORDER[st]]}): ({body}),")
     out = "CURVES = {\n" + "\n".join(lines) + "\n}"
-    hs = []
-    for (kind, m, n), v in honor.items():
-        hs.append(f"({kind}, {m}, {n}): {v:g},")
-    out += "\n\nHONOR = {\n" + "\n".join(hs) + "\n}"
+    out += "\n\nHONOR_ALPHA = {\n"
+    out += "\n".join(f"    ({kind}, {m}, {n}): {v:.6f},"
+                     for (kind, m, n), v in honor["alpha"].items()) + "\n}"
+    out += "\n\nHONOR_TURN_MN = {\n"
+    out += "\n".join(f"    ({m}, {n}): {v:.6f},"
+                     for (m, n), v in honor["turn_mn"].items()) + "\n}"
+    out += "\n\nHONOR_TURN_KIND = {\n"
+    out += "\n".join(f"    {kind}: {v:.6f},"
+                     for kind, v in honor["turn_kind"].items()) + "\n}"
     return out
 
 
@@ -275,7 +353,8 @@ def main(argv=None):
     num, hon = aggregate(tot)
     curves = fit_curves(num)
     honor = fit_honor(hon)
-    print("# 数牌曲线", len(curves), "条；字牌格", len(honor), "个")
+    print(f"# 数牌曲线 {len(curves)} 条；字牌 logistic {honor['k']} 参数"
+          f"（N={honor['n']} hits={honor['hits']} dev={honor['dev']:.2f} AIC={honor['aic']:.2f}）")
     print(_literal(curves, honor))
     return 0
 

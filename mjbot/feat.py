@@ -167,8 +167,8 @@ class OppView:
     round_wind: int | None = None
 
     #: 34 维「全场可见张数」（`GameState.all_seen()`，不含自己手牌）与
-    #: 自己手牌张数。字牌危险度按 (m = seen + own, n = own) 经 `danger.honor_danger` 查表
-    #: （m=4 暂记 0；`danger.HONOR` 只作原始值表/拟合展示）。
+    #: 自己手牌张数。字牌危险度按 (m = seen + own, n = own) 与 `n_dahai`（打牌者已打张数）
+    #: 经 `danger.honor_danger(kind, m, n, n_dahai)` 的 26 参数 logistic 计算；m=4 暂记 0。
     seen: tuple[int, ...] = ()
     own: tuple[int, ...] = ()
 
@@ -231,9 +231,9 @@ class OppView:
         * 筋状态有无筋、一筋、半筋·外侧通过（4 的 1-4 / 6 的 6-9）、半筋·内侧通过、
           半筋 5（合并）。
 
-        字牌：经 `danger.honor_danger(tile_kind(自风, 场风), m, n)` 查表，其中
-        m = 已出现枚（`seen` + 自己手牌 `own`）、n = 自己手牌枚数；不进 z；
-        m=4 暂记 0（`danger.HONOR` 只作原始值表/拟合展示）。
+        字牌：经 `danger.honor_danger(tile_kind(自风, 场风), m, n, self.n_dahai)` 计算
+        （26 参数 logistic，巡目 = 打牌者已打张数 `n_dahai`），其中 m = 已出现枚
+        （`seen` + 自己手牌 `own`）、n = 自己手牌枚数；不进 z 曲线；m=4 暂记 0。
 
         现物、或他立直后别人打过的（後物）→ 0。
         """
@@ -243,7 +243,7 @@ class OppView:
             kind = tile_kind(tile, self.seat_wind, self.round_wind)
             n = self.own[tile] if len(self.own) > tile else 0
             m = n + (self.seen[tile] if len(self.seen) > tile else 0)
-            return honor_danger(kind, m, n)
+            return honor_danger(kind, m, n, self.n_dahai)
         kind = tile % 9 + 1
         n_all, n_pass = self.suji_of(tile)
         if n_pass == n_all:
