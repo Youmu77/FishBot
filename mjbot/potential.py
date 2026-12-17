@@ -169,9 +169,10 @@ class PotentialConfig:
     #: ── 形态分（struct）的统一价值贪心参数（2026-12-17 用户口径）──
     #: 四类搭子的原始分值（之后仍乘 `Weights.struct`）；同时进入贪心排序：
     #: 面子按 `Weights.menzu` 的等价原始分（`menzu / struct`）与它们比较。
-    #: 默认值沿用旧模块常量 RYANMEN / PAIR / KANCHAN / PENCHAN。
-    struct_ryanmen: float = 2.0
-    struct_pair: float = 0.8
+    #: 默认值同模块常量 RYANMEN / PAIR / KANCHAN / PENCHAN（2026-12-17 用户按 group4 判读改默认：
+    #: 两面 2.0→1.5、对子 0.8→1.1；对子维持 1.1 时略降面子、两面权重）。
+    struct_ryanmen: float = 1.5
+    struct_pair: float = 1.1
     struct_kanchan: float = 0.5
     struct_penchan: float = 0.3
     #: 第 6 个参与计分的牌组按这个倍率计入（最多 6 组；不足 6 组不折）。

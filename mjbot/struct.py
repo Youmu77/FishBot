@@ -35,12 +35,15 @@
 
 | 结构 | 默认分 | 说明 |
 |---|---|---|
-| 两面（23、78…） | **2.0** | 进 8 张、必然是两面听牌 |
+| 两面（23、78…） | **1.5** | 进 8 张、必然是两面听牌 |
 | 嵌张（13、68…） | **0.5** | 进 4 张，听牌必是嵌张 |
 | 边张（12、89） | **0.3** | 进 4 张，但只剩一侧，且带幺九 |
-| 对子 | **0.8** | 雀头 / 双碰候补 |
+| 对子 | **1.1** | 雀头 / 双碰候补 |
 | 孤张 | **0** | 本来就没有结构可言 |
 | 面子 | 见 `Weights.menzu` | 成形组按 `menzu / struct` 的等价原始分参与贪心排序 |
+
+2026-12-17 用户按 group4 9600 半庄判读改默认：两面 2.0→**1.5**、对子 0.8→**1.1**、
+`Weights.menzu` 2.7→**2.3**（对子维持 1.1 时略降面子、两面权重）。
 
 **罚分（默认全关）**：选出的前 6 组里没有任何对子 → 扣 `struct_no_pair_penalty`
 （原始分）；选出的总组数（面子+搭子+对子）< `need+1`（门清为 5）→ 整块结构分乘
@@ -60,14 +63,14 @@ from __future__ import annotations
 from functools import lru_cache
 
 #: 各结构的价值，单位「分」（1 分 ≈ 1 张进张）。
-RYANMEN = 2.0    #: 两面搭子（23、78 → 进 1/4 或 6/9，八张）
-PAIR = 0.8       #: 对子（雀头 / 双碰候补）
+RYANMEN = 1.5    #: 两面搭子（23、78 → 进 1/4 或 6/9，八张）
+PAIR = 1.1       #: 对子（雀头 / 双碰候补）
 KANCHAN = 0.5    #: 嵌张（13、68 → 只进中间那张，四张）
 PENCHAN = 0.3    #: 边张（12、89 → 只进一侧，四张，而且带幺九）
 
 SIXTH_SCALE = 0.6          #: 第 6 个参与计分的牌组按这个倍率计入
 MAX_GROUPS = 6             #: 成型面子 + 参与计分的搭子/对子 的上限
-DEFAULT_MELD_EQUIV = 2.7 / 0.7122   #: 现行 Weights.menzu / Weights.struct
+DEFAULT_MELD_EQUIV = 2.3 / 0.7122   #: 现行 Weights.menzu / Weights.struct
 
 _Z = 27          #: 字牌的起始 id
 
@@ -359,7 +362,7 @@ def structure_score(counts, need: int = 4, chiitoi_pair: float = 0.0,
 
     **2026-12-17 起**本函数只是 `structure_terms(...)[0]`：走统一价值贪心（最多
     6 组、第 6 名 ×0.6；新参数全部以关键字参数传给 `structure_terms`）。默认
-    `meld_equiv = 2.7 / 0.7122`（现行 `Weights.menzu / Weights.struct`）；`feat` /
+    `meld_equiv = 2.3 / 0.7122`（现行 `Weights.menzu / Weights.struct`）；`feat` /
     `rule` 会按当时 `rule.current()` 的真实权重比值传入，并用
     `structure_terms(...)` 同时取 `(shape, menzu)`。
     """

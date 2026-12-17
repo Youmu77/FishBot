@@ -58,6 +58,7 @@ def test_single_source():
         return
     check("DEFAULT_WEIGHTS == Weights()", DEFAULT_WEIGHTS, Weights())
     check("派生用的底稿也是 Weights()", rule._BASE_WEIGHTS, Weights())
+    check("Weights.menzu 默认 2.3（2026-12-17 用户按 group4 判读）", Weights().menzu, 2.3)
 
     # 逐个字段点名，失败时能直接看出是哪一项漂了
     for name in ("eff", "struct", "yaku", "tsumogiri", "dora", "red",

@@ -1,4 +1,4 @@
-"""从人类牌谱拟合危险度表：数字牌 z 曲线 + 字牌 (kind, m, n) 表。
+"""从人类牌谱拟合危险度表：数字牌 z 曲线 + 字牌 (kind, m, n, turn) 26 参数 logistic。
 
     python tools/check/fit_danger.py 2000      # 先小规模
     python tools/check/fit_danger.py            # 全量（牌谱/human_new 全部）

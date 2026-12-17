@@ -73,8 +73,8 @@ def main() -> int:
                 - structure_score(h5, excess_pair_penalty=0.4), 9), 1.2)
     check("刻子不算对子：h_ke 超 2 对", excess_pairs(h_ke), 2)
     check("四张同种按面子手拆成刻子：h4 剩 4 对 → 超 2 对", excess_pairs(h4), 2)
-    check("罚到负也照扣（不夹下限）：h5 新拆法 4.3（5 对 + 第 6 组嵌张×0.6）−27",
-          round(structure_score(h5, excess_pair_penalty=9.0), 9), -22.7)
+    check("罚到负也照扣（不夹下限）：h5 新拆法 5.8（5 对×1.1 + 第 6 组嵌张×0.6）−27",
+          round(structure_score(h5, excess_pair_penalty=9.0), 9), -21.2)
 
     print("\n== 顺子 + x 不算对子（2026-12-16 用户修订） ==")
     h33445 = C("3m 3m 4m 4m 5m 9p 9p 1s 2s 3s 5s 6s 7s")
@@ -119,26 +119,29 @@ def main() -> int:
         return tuple(round(x, 9) for x in structure_terms(c, need, **kw))
 
     pc = PotentialConfig()
-    check("四类搭子默认分与 PotentialConfig 默认一致",
+    check("四类搭子默认分与 PotentialConfig 默认一致（2026-12-17 用户定：两面 1.5、对子 1.1）",
           (pc.struct_ryanmen, pc.struct_pair, pc.struct_kanchan,
            pc.struct_penchan),
           (RYANMEN, PAIR, KANCHAN, PENCHAN))
+    check("新默认：两面 1.5 / 对子 1.1 / 嵌张 0.5 / 边张 0.3",
+          (pc.struct_ryanmen, pc.struct_pair, pc.struct_kanchan, pc.struct_penchan),
+          (1.5, 1.1, 0.5, 0.3))
     check("第 6 名倍率 / 上限默认：PotentialConfig 0.6、MAX_GROUPS 6",
           (pc.struct_sixth_scale, pc.struct_no_pair_penalty,
            pc.struct_few_groups_penalty, MAX_GROUPS, SIXTH_SCALE),
           (0.6, 0.0, 0.0, 6, 0.6))
-    check("h5 现在拆出 6 组：5 对×0.8 + 第 6 组嵌张 0.5×0.6 = 4.3",
-          _t(h5), (4.3, 0.0))
-    check("h6 六对子：5×0.8 + 0.8×0.6 = 4.48",
-          _t(h6), (4.48, 0.0))
+    check("h5 现在拆出 6 组：5 对×1.1 + 第 6 组嵌张 0.5×0.6 = 5.8",
+          _t(h5), (5.8, 0.0))
+    check("h6 六对子：5×1.1 + 1.1×0.6 = 6.16",
+          _t(h6), (6.16, 0.0))
     h1m5p = C("1m 1m 1m E E S S W W N N P P")
-    check("1 面子 + 5 对子：4×0.8 + 0.8×0.6 = 3.68，面子数 1",
-          _t(h1m5p), (3.68, 1.0))
-    check("h1m5p 低面子价值（0.1）：贪心改选 6 对，shape 4.48、面子 0",
-          _t(h1m5p, meld_equiv=0.1), (4.48, 0.0))
+    check("1 面子 + 5 对子：4×1.1 + 1.1×0.6 = 5.06，面子数 1",
+          _t(h1m5p), (5.06, 1.0))
+    check("h1m5p 低面子价值（0.1）：贪心改选 6 对，shape 6.16、面子 0",
+          _t(h1m5p, meld_equiv=0.1), (6.16, 0.0))
     h6r = C("2m 3m 5m 6m 2p 3p 5p 6p 2s 3s 5s 6s 9s")
-    check("6 个两面：5×2.0 + 第 6 个 2.0×0.6 = 11.2",
-          _t(h6r), (11.2, 0.0))
+    check("6 个两面：5×1.5 + 第 6 个 1.5×0.6 = 8.4",
+          _t(h6r), (8.4, 0.0))
     check("meld_equiv_for：menzu / struct",
           round(meld_equiv_for(0.7122, 2.7), 9), round(2.7 / 0.7122, 9))
     check("meld_equiv_for：struct=0、menzu>0 → +inf（面子优先）",
@@ -149,12 +152,12 @@ def main() -> int:
     h234 = C("2m 3m 4m 5p")
     check("3457 默认（面子等价 3.79）：拆 345+7 → shape 0、面子 1",
           _t(h3457, 1), (0.0, 1.0))
-    check("3457 低面子价值（1.0）：贪心改拆 34+57 复合型 → shape 2.5、面子 0",
-          _t(h3457, 1, meld_equiv=1.0), (2.5, 0.0))
+    check("3457 低面子价值（1.0）：贪心改拆 34+57 复合型 → shape 2.0（1.5+0.5）、面子 0",
+          _t(h3457, 1, meld_equiv=1.0), (2.0, 0.0))
     check("234 默认：仍是顺子 → shape 0、面子 1",
           _t(h234, 1), (0.0, 1.0))
-    check("234 低面子价值（1.0）：贪心拆 23+4 → shape 2.0、面子 0",
-          _t(h234, 1, meld_equiv=1.0), (2.0, 0.0))
+    check("234 低面子价值（1.0）：贪心拆 23+4 → shape 1.5、面子 0",
+          _t(h234, 1, meld_equiv=1.0), (1.5, 0.0))
     h_six_meld = C("2m 3m 5m 6m 2p 3p 5p 6p 2s 3s 1m 1m 1m")
     check("第 6 名是面子：5 个两面全额 10.0，面子数 1×0.6 = 0.6",
           _t(h_six_meld, ryanmen=2.0, pair=0.4, meld_equiv=1.0),
@@ -168,16 +171,16 @@ def main() -> int:
     check("2345m 默认：面子优先 → shape 0、menzu 1",
           _t(h2345, 1), (0.0, 1.0))
     check("2345m meld_equiv=0（menzu 权重 0）：面子无价值 → 拆 23+45，"
-          "shape 4.0、menzu 0",
-          _t(h2345, 1, meld_equiv=0.0), (4.0, 0.0))
+          "shape 3.0（两面各 1.5）、menzu 0",
+          _t(h2345, 1, meld_equiv=0.0), (3.0, 0.0))
 
     print("\n== 无对子罚分 / 缺组递进系数（默认 0 关） ==")
-    check("6 个两面没有对子：默认 no_pair=0 → 11.2",
-          _t(h6r), (11.2, 0.0))
-    check("no_pair_penalty=1：扣 1.0 → 10.2",
-          _t(h6r, no_pair_penalty=1.0), (10.2, 0.0))
-    check("6 组不触发缺组递进（p=0.1 仍 11.2）",
-          _t(h6r, few_groups_penalty=0.1), (11.2, 0.0))
+    check("6 个两面没有对子：默认 no_pair=0 → 8.4",
+          _t(h6r), (8.4, 0.0))
+    check("no_pair_penalty=1：扣 1.0 → 7.4",
+          _t(h6r, no_pair_penalty=1.0), (7.4, 0.0))
+    check("6 组不触发缺组递进（p=0.1 仍 8.4）",
+          _t(h6r, few_groups_penalty=0.1), (8.4, 0.0))
     h4m = C("2m 3m 4m 5m 6m 7m 2p 3p 4p 5p 6p 7p 9s")
     check("4 面子无对子：默认 shape 0、面子 4",
           _t(h4m), (0.0, 4.0))
@@ -187,18 +190,18 @@ def main() -> int:
           _t(h4m, no_pair_penalty=0.5, few_groups_penalty=0.2),
           (-0.4, 3.2))
     h_few = C("1m 1m 1m 2p 3p 5s 6s 5m 9p 1s 7p 4s 8m")
-    check("4 组（缺 1）：p=0.2 → shape 2.5×0.8=2.0、面子 2×0.8=1.6",
-          _t(h_few, few_groups_penalty=0.2), (2.0, 1.6))
+    check("4 组（缺 1）：p=0.2 → shape 2.0×0.8=1.6、面子 2×0.8=1.6",
+          _t(h_few, few_groups_penalty=0.2), (1.6, 1.6))
     h_few3 = C("1m 1m 1m 2p 3p 5s 6s E S W N P F")
-    check("3 组（缺 2，无对子）：p=0.2 → shape 4.0×0.64=2.56、面子 0.64",
-          _t(h_few3, few_groups_penalty=0.2), (2.56, 0.64))
-    check("3 组（缺 2，无对子）：再罚 0.3 → (4.0−0.3)×0.64=2.368",
+    check("3 组（缺 2，无对子）：p=0.2 → shape 3.0×0.64=1.92、面子 0.64",
+          _t(h_few3, few_groups_penalty=0.2), (1.92, 0.64))
+    check("3 组（缺 2，无对子）：再罚 0.3 → (3.0−0.3)×0.64=1.728",
           _t(h_few3, no_pair_penalty=0.3, few_groups_penalty=0.2)[0],
-          2.368)
-    check("4 组（缺 1，无对子）：p=0.2 + no_pair=0.3 → (2.5−0.3)×0.8=1.76",
-          _t(h_few, no_pair_penalty=0.3, few_groups_penalty=0.2)[0], 1.76)
+          1.728)
+    check("4 组（缺 1，无对子）：p=0.2 + no_pair=0.3 → (2.0−0.3)×0.8=1.36",
+          _t(h_few, no_pair_penalty=0.3, few_groups_penalty=0.2)[0], 1.36)
     check("structure_score 把新关键字参数透传给 structure_terms",
-          structure_score(h3457, 1, meld_equiv=1.0), 2.5)
+          structure_score(h3457, 1, meld_equiv=1.0), 2.0)
 
     print("\n== 边界 ==")
     #: 七对子要求门清，`need != 4` 时这条路线根本不存在。
