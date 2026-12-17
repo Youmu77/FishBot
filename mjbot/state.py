@@ -60,6 +60,15 @@ class GameState:
         #: 每局 `start_kyoku` 清零；`_on_dahai` 里 +1。
         self.n_dahai: list[int] = [0] * 4
 
+        #: 各家的**全部舍牌**（按时间顺序，含被鸣走的）与逐张是否摸切。
+        #: threat 的公开特征（近 3 巡摸切数、中张/字牌数）要用完整顺序；
+        #: `river` 被鸣走会缺牌，`all_discards` 是集合没有顺序，所以单独记。
+        #: 2026-12-17 起；`start_kyoku` 清零，`_on_dahai` 追加。
+        self.discard_hist: list[list[int]] = [[] for _ in range(4)]
+        self.tsumogiri_hist: list[list[bool]] = [[] for _ in range(4)]
+        #: 各家最近一次副露时的 `n_dahai`；threat 的「鸣牌后经过几巡」特征用。
+        self.last_meld_n_dahai: list[int] = [0] * 4
+
         #: 这一局谁已经交过立直棒了。`reach` 被桥改写成 `reach_accepted` 之后，
         #: 引擎还会再发一条真的，靠这排标志挡住重复记账。每局重置。
         self._reach_paid: list[bool] = [False] * 4
@@ -299,6 +308,9 @@ class GameState:
         self.river = [[] for _ in range(4)]
         self.all_discards = [set() for _ in range(4)]
         self.after_riichi = [set() for _ in range(4)]
+        self.discard_hist = [[] for _ in range(4)]
+        self.tsumogiri_hist = [[] for _ in range(4)]
+        self.last_meld_n_dahai = [0] * 4
         self.discarded_ever = set()
         self.melds = [[] for _ in range(4)]
         self.riichi = [False] * 4
@@ -368,6 +380,9 @@ class GameState:
             self.red_seen.add(tile)
         actor = ev["actor"]
         self.n_dahai[actor] += 1
+        #: threat 公开特征：完整舍牌顺序 + 逐张摸切标记。
+        self.discard_hist[actor].append(tile)
+        self.tsumogiri_hist[actor].append(bool(ev.get("tsumogiri", False)))
         #: 立直宣言牌：`reach` 之后该家的第一张打牌。**先清再判**——它只对紧接
         #: 着的那一张有意义，别的家打牌也不该让它留着。
         self.riichi_decl_actor = None
@@ -446,6 +461,7 @@ class GameState:
         actor = ev["actor"]
         #: 任何吃 / 碰 / 大明杠都破掉所有家的一发（2026-12-16）。
         self.ippatsu_live = [False] * 4
+        self.last_meld_n_dahai[actor] = self.n_dahai[actor]
         tile = to_id(ev["pai"])
         self._take_from_river(ev["target"], tile)
         consumed = [to_id(x) for x in ev["consumed"]]
@@ -478,6 +494,7 @@ class GameState:
     def _on_ankan(self, ev: dict) -> None:
         #: 暗杠同样破一发（2026-12-16）。
         self.ippatsu_live = [False] * 4
+        self.last_meld_n_dahai[ev["actor"]] = self.n_dahai[ev["actor"]]
         tiles = [to_id(x) for x in ev["consumed"]]
         n_red = sum(1 for x in ev["consumed"] if is_red(x))
         self.melds[ev["actor"]].append({"tiles": tiles, "open": False,
@@ -501,6 +518,7 @@ class GameState:
         actor = ev["actor"]
         #: 加杠同样破一发（2026-12-16）。
         self.ippatsu_live = [False] * 4
+        self.last_meld_n_dahai[actor] = self.n_dahai[actor]
         tile = to_id(ev["pai"])
         red = is_red(ev["pai"])
         for m in self.melds[actor]:

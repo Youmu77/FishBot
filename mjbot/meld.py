@@ -62,6 +62,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, replace
 
@@ -1406,7 +1407,9 @@ class MeldConfig:
     tenpai_quality_full: float = 8.0
     #: 点数 → V 单位的换算分母（旧 POINTS_PER_UNIT）。d_points / 本值 × points_weight。
     points_per_unit: float = 1000.0
-    #: 未立直家的听牌概率表 [副露数][该家已打牌数]（旧 THREAT_P）。
+    #: 未立直家的听牌概率**基础表** [副露数][该家已打牌数]（旧 THREAT_P）。
+    #: 2026-12-17 起 `tenpai_probability` 在这张表的 logit 上叠加公开行动特征
+    #: （`threat_*` 系数），最终概率不再只查本表；老式手工对象（无摸切史）仍退回本表。
     #: 2026-12-16 按巡细化：列 0–18 是 n_discards 精确到每巡，最后一列是 ≥19 巡
     #: （第 i 格管 turn <= threat_turn_edges[i]，末格管 turn > 最后一界）。
     #: 数据：`fit_threat.py` 全量 16,713 半庄、19,823,951 个时刻样本；每格加权 PAVA
@@ -1422,6 +1425,24 @@ class MeldConfig:
     #: （把 `fit_danger` 的条件危险度当成已听牌），1 = 全乘（立直 1.0，
     #: 未立直查 `threat_p[副露数][该家已打牌数]`）。用于 A/B，默认 1.0。
     danger_tenpai_scale: float = 1.0
+    #: 未立直威胁模型（2026-12-17）：以 `logit(threat_p[m][min(t,19)])` 为 offset，
+    #: 加截距和下面各组 one-hot 系数。公开特征：近 3 巡摸切数、总摸切率、连续摸切、
+    #: 鸣牌后巡数、近 3 巡中张/字牌数、通过筋组数、总摸切数。
+    #: 数据：human_new 16,713 + 天凤位 n31–n33 15,222 半庄，46,263,867 个时刻·对手；
+    #: 5 折按牌谱分组的 OOF logloss 0.18160→0.17178（−5.4%），Brier 0.05375→0.05031。
+    threat_logit_intercept: float = -0.578446
+    threat_ts3: tuple[float, float, float] = (0.575168, 0.934993, 1.188160)
+    threat_tsrate: tuple[float, float, float, float] = (
+        -0.555188, -0.376799, -0.385717, -1.238704)
+    threat_consec: tuple[float, float] = (0.337668, 0.498173)
+    threat_age: tuple[float, float, float, float] = (
+        0.0, 0.562822, 0.195711, -0.297917)
+    threat_mid3: tuple[float, float, float] = (0.444421, 0.615341, 0.604227)
+    threat_honor3: tuple[float, float, float] = (
+        -0.047142, -0.239232, -0.555220)
+    threat_suji: tuple[float, float, float] = (0.402944, 0.698258, 0.843956)
+    threat_ts_total: tuple[float, float, float, float] = (
+        -0.505115, -0.934360, -1.086855, -0.778607)
     #: threat_p 的巡目分界（旧 _TURN_EDGES）：2026-12-16 由四段改每巡，0..18 各一格。
     threat_turn_edges: tuple[int, ...] = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)
     #: 副露里宝牌的饱和曲线拐点 d/(d+本值)（旧 _DORA_HALF）。
@@ -2086,11 +2107,52 @@ def _turn_bucket(turn: int, cfg: MeldConfig) -> int:
     return len(edges)
 
 
+def _threat_public_bins(o) -> tuple[int, ...] | None:
+    """未立直威胁模型的公开行动特征分箱；没有摸切史的老对象返回 None。
+
+    这套分箱与 `_tmp_threat_scan.py` 的 `core2` 完全相同：
+    ts3 / tsrate / consec / age / mid3 / honor3 / suji / ts_total。
+    """
+    ts = getattr(o, "tsumogiri_hist", None)
+    if ts is None:
+        return None
+    disc = getattr(o, "discard_hist", None) or ()
+    t = int(getattr(o, "n_discards", 0))
+    nts = sum(1 for x in ts if x)
+    ts3 = sum(1 for x in ts[-3:] if x)
+    rate_bin = 0 if t == 0 else (
+        1 if nts / t <= 0.25 else 2 if nts / t <= 0.5
+        else 3 if nts / t <= 0.75 else 4)
+    consec = 0
+    for x in reversed(ts):
+        if x:
+            consec += 1
+        else:
+            break
+    m = int(getattr(o, "n_melds", 0))
+    if m == 0:
+        age = 0
+    else:
+        age = min(max(t - int(getattr(o, "last_meld_n_dahai", 0)), 0), 3) + 1
+    mid3 = sum(1 for x in disc[-3:]
+               if x < 27 and 2 <= x % 9 <= 6)
+    honor3 = sum(1 for x in disc[-3:] if x >= 27)
+    suji = int(getattr(o, "n_suji_passed", 0))
+    suji_bin = (0 if suji <= 1 else 1 if suji <= 4
+                else 2 if suji <= 8 else 3)
+    ts_total_bin = (0 if nts == 0 else 1 if nts == 1
+                    else 2 if nts <= 3 else 3 if nts <= 6 else 4)
+    return (ts3, rate_bin, min(consec, 2), age, mid3, honor3,
+            suji_bin, ts_total_bin)
+
+
 def tenpai_probability(o, cfg: MeldConfig | None = None) -> float:
     """这家此刻听牌的概率（0~1）。
 
-    立直家按规则确定听牌 → 1.0；未立直家查 `threat_p[副露数][该家已打牌数]`
-    （`fit_threat.py` 的人类牌谱逐巡表；门清也参与）。
+    立直家按规则确定听牌 → 1.0；未立直家以
+    `threat_p[副露数][该家已打牌数]` 为基础，在 logit 上叠加公开行动特征
+    （2026-12-17 标定；见 `MeldConfig.threat_*`）。没有摸切史的手工对象退回
+    只查基础表的旧口径。
 
     打牌层把它乘到 `OppView.danger` 上：后者是 `fit_danger.py` 在
     `shanten == 0` 的样本上拟合的**条件**危险度，不乘听牌概率就把
@@ -2101,8 +2163,31 @@ def tenpai_probability(o, cfg: MeldConfig | None = None) -> float:
         return 1.0
     if cfg is None:
         cfg = current()
-    n = min(max(getattr(o, "n_melds", 0), 0), len(cfg.threat_p) - 1)
-    return cfg.threat_p[n][_turn_bucket(getattr(o, "n_discards", 0), cfg)]
+    m = min(max(getattr(o, "n_melds", 0), 0), len(cfg.threat_p) - 1)
+    t = int(getattr(o, "n_discards", 0))
+    base = cfg.threat_p[m][_turn_bucket(t, cfg)]
+    bins = _threat_public_bins(o)
+    if bins is None:
+        return base
+    ts3, rate_bin, consec, age, mid3, honor3, suji_bin, ts_total_bin = bins
+    z = math.log(base / (1.0 - base)) + cfg.threat_logit_intercept
+    if ts3:
+        z += cfg.threat_ts3[ts3 - 1]
+    if rate_bin:
+        z += cfg.threat_tsrate[rate_bin - 1]
+    if consec:
+        z += cfg.threat_consec[consec - 1]
+    if age:
+        z += cfg.threat_age[age - 1]
+    if mid3:
+        z += cfg.threat_mid3[mid3 - 1]
+    if honor3:
+        z += cfg.threat_honor3[honor3 - 1]
+    if suji_bin:
+        z += cfg.threat_suji[suji_bin - 1]
+    if ts_total_bin:
+        z += cfg.threat_ts_total[ts_total_bin - 1]
+    return 1.0 / (1.0 + math.exp(-z))
 
 
 def _threat_of(o, cfg: MeldConfig) -> float:
@@ -2188,9 +2273,10 @@ def stress_of(opps, cfg: MeldConfig | None = None) -> float:
 def opps_from_state(state) -> list:
     """从 `GameState` 造 `_threat_of` 吃得下的鸭子类型对手列表（不含自己）。
 
-    只读公开字段：立直标记、副露、牌河张数、副露里的宝牌。`Features.opps`
-    那条路已经有现成的 `OppView`；这里给的是「只有 `GameState`」的场合
-    （`scope.advance` 在别人打牌那一刻重算，那时没有特征层）。
+    只读公开字段：立直标记、副露、牌河张数、副露里的宝牌、摸切史/舍牌序列
+    （威胁模型用）。`Features.opps` 那条路已经有现成的 `OppView`；这里给的是
+    「只有 `GameState`」的场合（`scope.advance` 在别人打牌那一刻重算，那时
+    没有特征层）。
     """
     from types import SimpleNamespace
 
@@ -2201,19 +2287,34 @@ def opps_from_state(state) -> list:
     melds = getattr(state, "melds", None) or ([], [], [], [])
     river = getattr(state, "river", None) or ([], [], [], [])
     n_dahai = getattr(state, "n_dahai", None)
+    all_discards = getattr(state, "all_discards", None) or (
+        set(), set(), set(), set())
+    after_riichi = getattr(state, "after_riichi", None) or (
+        set(), set(), set(), set())
+    disc_hist = getattr(state, "discard_hist", None)
+    ts_hist = getattr(state, "tsumogiri_hist", None)
+    last_meld = getattr(state, "last_meld_n_dahai", None)
     dora_ids = dora_set(getattr(state, "dora_markers", ()))
+    from .feat import passed_suji
+
     out = []
     for o in range(4):
         if o == me:
             continue
         n_dora = sum(1 for m in melds[o] for t in m.get("tiles", ())
                      if t in dora_ids)
+        suji_n = len(passed_suji(all_discards[o] | after_riichi[o]))
         out.append(SimpleNamespace(
             riichi=bool(riichi[o]),
             n_melds=len(melds[o]),
             n_discards=(int(n_dahai[o]) if n_dahai is not None
                         else len(river[o])),
             dora_in_melds=n_dora,
+            n_suji_passed=suji_n,
+            discard_hist=(tuple(disc_hist[o]) if disc_hist is not None else None),
+            tsumogiri_hist=(tuple(ts_hist[o]) if ts_hist is not None else None),
+            last_meld_n_dahai=(int(last_meld[o]) if last_meld is not None else 0),
+            is_oya=(o == getattr(state, "oya", 0)),
         ))
     return out
 

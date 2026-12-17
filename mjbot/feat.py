@@ -178,6 +178,14 @@ class OppView:
     #: 打牌者（自己）已打出的张数。危险度的 z = n_suji_passed + 0.3 × 这个数。
     n_dahai: int = 0
 
+    #: 该家完整舍牌序列（含被鸣走的）与逐张摸切标记；`None` = 老式手工对象，
+    #: `meld.tenpai_probability` 退回只查 `threat_p` 的旧口径。
+    discard_hist: tuple[int, ...] | None = None
+    tsumogiri_hist: tuple[bool, ...] | None = None
+    #: 最近一次副露时的 `n_dahai`（该家打牌数口径）；threat 的「鸣牌后巡数」用。
+    last_meld_n_dahai: int = 0
+    is_oya: bool = False
+
     #: 他家副露 / 暗杠里的**宝牌张数**（2026-12-09）。
     #:
     #: 这是唯一能直接读出「他这手有多大」的公开信号：宝牌全在他副露里，那手
@@ -663,6 +671,13 @@ def _opp_view(state, seat: int) -> OppView:
         seen=tuple(counts_of(state.all_seen())),
         own=tuple(counts_of(state.hand)),
         n_dahai=getattr(state, "n_dahai", (0, 0, 0, 0))[state.me or 0],
+        discard_hist=tuple(getattr(state, "discard_hist",
+                                   [()] * 4)[seat]),
+        tsumogiri_hist=tuple(getattr(state, "tsumogiri_hist",
+                                     [()] * 4)[seat]),
+        last_meld_n_dahai=int(getattr(state, "last_meld_n_dahai",
+                                      [0] * 4)[seat]),
+        is_oya=(seat == getattr(state, "oya", 0)),
     )
 
 

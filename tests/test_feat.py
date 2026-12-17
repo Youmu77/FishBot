@@ -699,12 +699,25 @@ def test_tenpai_weighted_danger():
     f = extract(s)
     check("被鸣走的舍牌仍计入巡目：1 号位 n_discards = 1（river 空）",
           (f.opps[0].n_discards, len(f.opps[0].river)), (1, 0))
-    check("未立直门清 t1 的听牌概率 = threat_p[0][1]",
-          meld.tenpai_probability(f.opps[0]), meld.current().threat_p[0][1])
+    check("公开特征分箱：门清 t1 手切 1m",
+          meld._threat_public_bins(f.opps[0]),
+          (0, 1, 0, 0, 0, 0, 0, 0))
+    check("公开特征分箱：1 副露 t0",
+          meld._threat_public_bins(f.opps[1]),
+          (0, 0, 0, 1, 0, 0, 0, 0))
+    check("未立直门清 t1 的听牌概率（公开特征修正）",
+          round(meld.tenpai_probability(f.opps[0]), 10), 3.21883e-05)
     check("立直家的听牌概率 = 1.0",
           meld.tenpai_probability(replace(f.opps[0], riichi=True)), 1.0)
-    check("副露 1 家的听牌概率 = threat_p[1][0]",
-          meld.tenpai_probability(f.opps[1]), meld.current().threat_p[1][0])
+    check("副露 1 家的听牌概率（公开特征修正）",
+          round(meld.tenpai_probability(f.opps[1]), 10), 0.0008978616)
+    from types import SimpleNamespace
+    legacy = SimpleNamespace(riichi=False, n_melds=0, n_discards=1)
+    check("无摸切史的老式对象退回基础表",
+          meld.tenpai_probability(legacy), meld.current().threat_p[0][1])
+    check("state 记录舍牌/摸切史与副露时刻",
+          (s.discard_hist[1], s.tsumogiri_hist[1], s.last_meld_n_dahai[2]),
+          ([0], [False], 0))
     ok_p = True
     nonzero = False
     for o in f.self.options:
