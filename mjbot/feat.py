@@ -146,6 +146,7 @@ class OppView:
     river: tuple[int, ...]
     #: 该家已打出的总张数（含被鸣走的；`state.n_dahai`）。
     #: `threat_p` 的巡目用这个，不用 `len(river)`——被鸣走的舍牌也是他打过一张。
+    #: `MeldConfig.threat_n_discards_all=False` 时退回 `len(river)`（v1.1.2 A/B 旋钮）。
     n_discards: int
 
     riichi: bool
@@ -644,6 +645,9 @@ def _opp_view(state, seat: int) -> OppView:
     river = tuple(state.river[seat])
     melds = state.melds[seat]
     n_dahai = getattr(state, "n_dahai", None)
+    #: `MeldConfig.threat_n_discards_all`（2026-12-17 v1.1.2 旋钮）：True（默认）
+    #: 数全部舍牌 `n_dahai`（含被鸣走的）；False 回到 v1.1.0 的 `len(river)`。
+    n_discards_all = _meld_current().threat_n_discards_all
     genbutsu = set(river)
     #: 对这位对手**安全**的牌 = 他打过的全部（含被吃碰杠拿走的，所以用
     #: `all_discards` 而不是 `river`）+ 他立直后别人打出的（後物）。
@@ -656,7 +660,8 @@ def _opp_view(state, seat: int) -> OppView:
         seat=seat,
         n_melds=len(melds),
         river=river,
-        n_discards=int(n_dahai[seat]) if n_dahai is not None else len(river),
+        n_discards=(int(n_dahai[seat])
+                    if n_dahai is not None and n_discards_all else len(river)),
         riichi=state.riichi[seat],
         # 别家的立直宣言牌 state 没单独记，但它在牌河里（立直宣言牌一定进牌河），
         # 所以 `genbutsu` 里已经包含了它，不用另外补。

@@ -89,6 +89,24 @@
 口径同 `probe_turn.py`：巡目 = 该家本局 `tsumo` 次数（自摸含本次、荣和取上次摸牌）。
 与 `--behaviour` 独立、可同开；`|t| > 2` 才分得开，这是行为画像，不替代战绩判据。
 
+**`--full-metrics`（2026-12-17 补）**：一次打全画像指标：隐含 `--yaku` /
+`--turns` / `--behaviour` 的数据收集，并保留原有 `--behaviour` 与 `--turns`
+两节；役种部分改由 `quad_extra.py` 出三块新表（**替代**旧 `--yaku` 大表与旧
+「食い下がり六役」拆表，不重复；非六役只保留门清 + 副露合并的次数/率，
+不再输出逐役门清/副露分列次数）：
+
+1. 全役种达成率：门清 + 副露合并，`次数 ÷ wins × 100%`，含 `3 − 0` 百分点差
+   与种子级配对 `t`（同一（种子, 配置）跨场先合并成 `该役次数 ÷ wins` 一个
+   比例再配对；`wins=0` 的种子跳过）；
+2. 食い下がり六役（`yaku_report.SASHI`）门清 / 副露次数、副露占比，含
+   `3 − 0` 占比差与种子级配对 `t`（分母 = 门清 + 副露，为 0 的种子跳过）；
+3. 立直巡目 / 和牌巡目按 `probe_turn.BUCKETS` 六档分布（计数、百分比、样本、
+   均值），和牌另按 立直 / 副露 / 门清 拆分。
+
+与 `--yaku` / `--yaku-by-group` / `--yaku-merged-pct` 互斥（中文 `SystemExit`）；
+可与 `--behaviour` / `--turns` 同开（冗余、无害）。只作画像，不替代战绩主判。
+不加此开关时输出逐字不变。
+
 **主表「打点」列（2026-12-17 补）**：口径同 `quad_scan.py`。`win_pts` 是
 `run_env._seat_stats` 的 `hora.deltas[seat]` 净收入之和（每配置 `acc[idx]["win_pts"]`
 累加），主表打印 `win_pts / (wins or 1)`（`wins=0` 时为 `0`）。加在「和了」之后、
@@ -386,6 +404,10 @@ def main() -> int:
     behaviour = False
     #: 巡目探针（2026-12-17 补）；默认关，旧输出不变。
     turns_stats = False
+    #: 全指标报告（2026-12-17 补）：隐含 `--yaku` / `--turns` / `--behaviour`
+    #: 的收集与原有 section；役种部分由 `quad_extra` 三块新表替代旧 `--yaku`
+    #: 大表。与 `--yaku` / `--yaku-by-group` / `--yaku-merged-pct` 互斥。
+    full_metrics = False
     specs: list[str] = []
     i = 0
     while i < len(args):
@@ -431,11 +453,23 @@ def main() -> int:
             behaviour = True; i += 1
         elif a == "--turns":
             turns_stats = True; i += 1
+        elif a == "--full-metrics":
+            full_metrics = True; i += 1
         else:
             specs.append(a); i += 1
     if yaku_merged_pct and (yaku_explicit or yaku_by_group):
         raise SystemExit(
             "--yaku-merged-pct 与 --yaku / --yaku-by-group 互斥，只能选一个")
+    if full_metrics and (yaku_explicit or yaku_by_group or yaku_merged_pct):
+        raise SystemExit(
+            "--full-metrics 与 --yaku / --yaku-by-group / --yaku-merged-pct "
+            "互斥，只能选一个")
+    if full_metrics:
+        #: 隐含三套数据收集；原有 `--behaviour` / `--turns` section 照常打印，
+        #: 役种部分由 `quad_extra` 的新表替代旧 `--yaku` 大表（不重复）。
+        yaku_stats = True
+        turns_stats = True
+        behaviour = True
     if len(specs) != 4:
         raise SystemExit(f"要正好 4 个配置，给了 {len(specs)} 个")
     speed_ranges: list[tuple[float, float] | None] | None = None
@@ -762,7 +796,8 @@ def main() -> int:
               f"≥3 {tot['m3']/ky:.2%}；每局鸣牌 {tot['melds']/ky:.3f}；"
               f"和了 {tot['wins']/ky:.2%}；放铳 {tot['deals']/ky:.2%}；立直 {tot['riichis']/ky:.2%}")
         print(f"\n种子级配对（{n_s} 个种子；比值 = 该种子该配置 4 场的计数 / 局数；"
-              "a 主效应 = 参照区间−现行区间，b 主效应 = 0.35−0.5）")
+              "a 主效应 = [(2+3)−(0+1)]/2，b 主效应 = [(1+3)−(0+2)]/2，"
+              "交互 = (3−1)−(2−0)）")
         print("\n| 指标 | a 主效应 | t | b 主效应 | t | 交互项 | t |")
         print("|---|---|---|---|---|---|---|")
         for fld, label, pct in (("m3", "副露≥3 局占比 (pp)", True),
@@ -806,7 +841,17 @@ def main() -> int:
     #: 口径同 `quad_scan`：`split_open=True` 已把每役拆成 `(门清)` / `(副露)`；
     #: `hora` 里 riichienv 不写役种，`lineup_2v2.analyze` 用事件流重放现算。
     #: **不含宝牌**（宝牌是番不是役）。
-    if yaku_stats:
+    if full_metrics:
+        #: 2026-12-17 补：全指标报告（全役种达成率 / 食い下がり副露比 / 巡目分档）。
+        #: 六役门清/副露拆表与合并役率已并入新表；非六役只出合并次数/率，
+        #: 不再输出旧 `--yaku` 的逐役门清/副露分列计数。
+        from quad_extra import aggregate_full_metrics, render_full_metrics
+
+        metrics = aggregate_full_metrics(rows, specs)
+        print()
+        for line in render_full_metrics(metrics):
+            print(line)
+    elif yaku_stats:
         if yaku_merged_pct:
             print()
             for line in merged_pct_lines(acc, n):

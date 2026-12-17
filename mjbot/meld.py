@@ -1425,6 +1425,11 @@ class MeldConfig:
     #: （把 `fit_danger` 的条件危险度当成已听牌），1 = 全乘（立直 1.0，
     #: 未立直查 `threat_p[副露数][该家已打牌数]`）。用于 A/B，默认 1.0。
     danger_tenpai_scale: float = 1.0
+    #: 威胁模型的巡目口径（2026-12-17 v1.1.2 旋钮）：True（默认）= 现行 `n_dahai`
+    #: （该家全部舍牌，含被吃碰杠拿走的）；False = 回到 v1.1.0 的 `len(river)`
+    #: （只数还留在牌河里的）。`feat._opp_view` 与 `meld.opps_from_state` 两处的
+    #: `n_discards` 都吃这个开关；默认 True，行为与现行一致。
+    threat_n_discards_all: bool = True
     #: 未立直威胁模型（2026-12-17）：以 `logit(threat_p[m][min(t,19)])` 为 offset，
     #: 加截距和下面各组 one-hot 系数。公开特征：近 3 巡摸切数、总摸切率、连续摸切、
     #: 鸣牌后巡数、近 3 巡中张/字牌数、通过筋组数、总摸切数。
@@ -2297,6 +2302,9 @@ def opps_from_state(state) -> list:
     dora_ids = dora_set(getattr(state, "dora_markers", ()))
     from .feat import passed_suji
 
+    #: `threat_n_discards_all`（2026-12-17 v1.1.2）：True（默认）数全部舍牌
+    #: `n_dahai`（含被鸣走的）；False 回到 v1.1.0 的 `len(river)`。
+    _cfg = current()
     out = []
     for o in range(4):
         if o == me:
@@ -2307,7 +2315,8 @@ def opps_from_state(state) -> list:
         out.append(SimpleNamespace(
             riichi=bool(riichi[o]),
             n_melds=len(melds[o]),
-            n_discards=(int(n_dahai[o]) if n_dahai is not None
+            n_discards=(int(n_dahai[o])
+                        if n_dahai is not None and _cfg.threat_n_discards_all
                         else len(river[o])),
             dora_in_melds=n_dora,
             n_suji_passed=suji_n,

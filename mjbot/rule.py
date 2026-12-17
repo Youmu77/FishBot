@@ -524,6 +524,12 @@ class Weights:
     #: `effective_tiles`（内含 34 次 `shanten`）+ `yaku_parts` + `structure_score`。
     pool_k: int = 2
 
+    #: 多个对手 `o.danger` 的聚合口径（2026-12-17 v1.1.2 旋钮，用于 2×2 A/B）：
+    #:   `"max"` = `max(v)`（旧口径）；`"sum"` = `sum(v)`（默认，现行口径）；
+    #:   `"union"` = `1 − Π(1 − clamp(v, 0, 1))`（各家放铳事件取并集）。
+    #: 只在 `score_option` 的 safety 分支里用；默认 `"sum"` 行为不变。
+    danger_agg: str = "sum"
+
     def __post_init__(self) -> None:
         """挡掉 nan / inf / 表长不对。
 
@@ -549,6 +555,11 @@ class Weights:
             raise TypeError(f"Weights.pool_k 要是整数，得到 {self.pool_k!r}")
         if self.pool_k < 0:
             raise ValueError(f"Weights.pool_k 不能为负，得到 {self.pool_k}")
+        #: `danger_agg`（2026-12-17 v1.1.2）：三档枚举，写错要当场炸。
+        if self.danger_agg not in ("max", "sum", "union"):
+            raise ValueError(
+                "Weights.danger_agg 只能是 max / sum / union，"
+                f"得到 {self.danger_agg!r}")
         # 表长短了会在 `score_option` 里悄悄跳过一格，长了没人发现——两头都得挡
         if len(self.kind) != N_KINDS:
             raise ValueError(
@@ -852,6 +863,27 @@ class DiscardOption:
     shanten_std: int = -1
 
 
+def _agg_danger(danger, agg: str) -> float:
+    """多对手危险度聚合（`Weights.danger_agg`）：
+
+    * `"max"`：`max(v)`（旧口径）；
+    * `"sum"`：`sum(v)`（默认，现行口径）；
+    * `"union"`：`1 − Π(1 − clamp(v, 0, 1))`（各自独立放铳事件的并集）。
+    """
+    if not danger:
+        return 0.0
+    if agg == "max":
+        return max(danger)
+    if agg == "union":
+        rest = 1.0
+        for v in danger:
+            rest *= 1.0 - min(1.0, max(0.0, v))
+        return 1.0 - rest
+    if agg == "sum":
+        return sum(danger)
+    raise ValueError(f"未知 danger_agg: {agg!r}")
+
+
 def score_option(o: DiscardOption, weights: Weights | None = None) -> float:
     """一张候选值多少分。分高的打出去。
 
@@ -921,10 +953,11 @@ def score_option(o: DiscardOption, weights: Weights | None = None) -> float:
         # 「字牌留不留」由 `kind` 管，两维别打架。
         score += weights.suit[o.tile // 9]
     if weights.safety and o.danger:
-        # 2026-12-17 v1.1.2：期望危险按三家**求和**。旧 `max` 把多对手同时的
-        # 放铳机会吞掉了；在 180,912 个真实决策集上，sum 的期望命中 2.88% /
-        # 实际 2.87%，max 只有 2.15%（p_sum≥2.1 档 16.0% vs 8.6%）。
-        score -= weights.safety * sum(o.danger)
+        # 2026-12-17 v1.1.2：期望危险默认按三家**求和**（`Weights.danger_agg`）。
+        # 旧 `max` 把多对手同时的放铳机会吞掉了；在 180,912 个真实决策集上，
+        # sum 的期望命中 2.88% / 实际 2.87%，max 只有 2.15%
+        # （p_sum≥2.1 档 16.0% vs 8.6%）。A/B 可切 max / union。
+        score -= weights.safety * _agg_danger(o.danger, weights.danger_agg)
     if weights.keep and getattr(o, "keep_safe", 0):
         # 留退路：每剩一张安全牌加 `keep` 分。已经按配额封顶（见 `keep_safe`），
         # 所以这里只管加分，不需要再和 `Scope.keep_quota()` 比。
