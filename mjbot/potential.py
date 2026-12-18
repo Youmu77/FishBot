@@ -171,12 +171,13 @@ class PotentialConfig:
     #: 面子按 `Weights.menzu` 的等价原始分（`menzu / struct`）与它们比较。
     #: 默认值同模块常量 RYANMEN / PAIR / KANCHAN / PENCHAN（2026-12-17 用户按 group4 判读改默认：
     #: 两面 2.0→1.5、对子 0.8→1.1；对子维持 1.1 时略降面子、两面权重）。
+    #: 2026-12-18 用户按臂3方案改默认：边张 0.3→0.15、第 6 组倍率 0.6→0.8。
     struct_ryanmen: float = 1.5
     struct_pair: float = 1.1
     struct_kanchan: float = 0.5
-    struct_penchan: float = 0.3
+    struct_penchan: float = 0.15
     #: 第 6 个参与计分的牌组按这个倍率计入（最多 6 组；不足 6 组不折）。
-    struct_sixth_scale: float = 0.6
+    struct_sixth_scale: float = 0.8
     #: 选出的前 6 组里**没有任何对子**时，从 `shape` 原始分扣这么多；0 = 关。
     struct_no_pair_penalty: float = 0.0
     #: 选出的总组数 n（面子+搭子+对子）< `need+1`（门清=5）时，整块结构分

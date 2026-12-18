@@ -24,11 +24,11 @@
 对打完之后的牌（`3*need+1` 张）用**统一价值的贪心**选牌组：面子（顺子 / 刻子）
 按 `Weights.menzu` 的有效分、搭子按 `原始分 × Weights.struct` 的有效分，从高到低
 贪心取不重叠的牌组，最多 **6 组**（`MAX_GROUPS`）；恰好 6 组时，第 6 个牌组按
-`struct_sixth_scale`（默认 0.6）计入。不再「面子数优先」：3457 可以按当前权重
+`struct_sixth_scale`（默认 0.8）计入。不再「面子数优先」：3457 可以按当前权重
 拆成 345+7（面子）或 34+57（两面+嵌张），选哪条路由重标后的价值决定（复合型
 加成）。`structure_terms()` 返回 `(shape, menzu)`：`shape` 是搭子**原始分**
-（第 6 组若是搭子也按 0.6 折），`menzu` 是**等效面子数**（第 6 组若是面子同样
-×0.6）；调用方再分别乘 `Weights.struct` / `Weights.menzu`。
+（第 6 组若是搭子也按 0.8 折），`menzu` 是**等效面子数**（第 6 组若是面子同样
+×0.8）；调用方再分别乘 `Weights.struct` / `Weights.menzu`。
 
 搭子默认分值（模块常量只是默认；真正可扫的是 `PotentialConfig.struct_*`，
 `Weights.menzu / Weights.struct` 是面子的等价原始分）：
@@ -37,13 +37,14 @@
 |---|---|---|
 | 两面（23、78…） | **1.5** | 进 8 张、必然是两面听牌 |
 | 嵌张（13、68…） | **0.5** | 进 4 张，听牌必是嵌张 |
-| 边张（12、89） | **0.3** | 进 4 张，但只剩一侧，且带幺九 |
+| 边张（12、89） | **0.15** | 进 4 张，但只剩一侧，且带幺九 |
 | 对子 | **1.1** | 雀头 / 双碰候补 |
 | 孤张 | **0** | 本来就没有结构可言 |
 | 面子 | 见 `Weights.menzu` | 成形组按 `menzu / struct` 的等价原始分参与贪心排序 |
 
 2026-12-17 用户按 group4 9600 半庄判读改默认：两面 2.0→**1.5**、对子 0.8→**1.1**、
 `Weights.menzu` 2.7→**2.3**（对子维持 1.1 时略降面子、两面权重）。
+2026-12-18 用户按臂3方案改默认：边张 0.3→**0.15**、第 6 组倍率 0.6→**0.8**。
 
 **罚分（默认全关）**：选出的前 6 组里没有任何对子 → 扣 `struct_no_pair_penalty`
 （原始分）；选出的总组数（面子+搭子+对子）< `need+1`（门清为 5）→ 整块结构分乘
@@ -66,9 +67,9 @@ from functools import lru_cache
 RYANMEN = 1.5    #: 两面搭子（23、78 → 进 1/4 或 6/9，八张）
 PAIR = 1.1       #: 对子（雀头 / 双碰候补）
 KANCHAN = 0.5    #: 嵌张（13、68 → 只进中间那张，四张）
-PENCHAN = 0.3    #: 边张（12、89 → 只进一侧，四张，而且带幺九）
+PENCHAN = 0.15   #: 边张（12、89 → 只进一侧，四张，而且带幺九）
 
-SIXTH_SCALE = 0.6          #: 第 6 个参与计分的牌组按这个倍率计入
+SIXTH_SCALE = 0.8          #: 第 6 个参与计分的牌组按这个倍率计入
 MAX_GROUPS = 6             #: 成型面子 + 参与计分的搭子/对子 的上限
 DEFAULT_MELD_EQUIV = 2.3 / 0.7122   #: 现行 Weights.menzu / Weights.struct
 
@@ -287,7 +288,7 @@ def structure_terms(counts, need: int = 4, chiitoi_pair: float = 0.0,
                     few_groups_penalty: float = 0.0) -> tuple[float, float]:
     """统一价值贪心下的 `(shape, menzu)`。
 
-    `shape`：搭子原始分（已含第 6 组 0.6 折；`chiitoi_pair` 加分、`excess_pair_penalty`
+    `shape`：搭子原始分（已含第 6 组 0.8 折；`chiitoi_pair` 加分、`excess_pair_penalty`
     扣分仍按旧口径叠加）——之后乘 `Weights.struct`。
     `menzu`：等效面子数（第 6 组若为面子按 `sixth_scale` 折；缺组递进系数也乘它）
     ——之后乘 `Weights.menzu`。
@@ -355,13 +356,13 @@ def structure_score(counts, need: int = 4, chiitoi_pair: float = 0.0,
     见 `开发记录.md` 0.9.178 和 `参数语义.md`。
 
     `excess_pair_penalty`：每个「超出的对子」从形态分里扣多少（原始分，和
-    对子的 0.8 同一量纲；之后还会乘 `Weights.struct`）。按 `excess_pairs`
+    对子的 1.1 同一量纲；之后还会乘 `Weights.struct`）。按 `excess_pairs`
     （面子手最优拆法剩下的 pair 组；顺子+搭子拆掉的不算），再取超过 2 的部分。**只在一般型路线分 > 七对子分项
     时由调用方传入非零值**（2026-12-16 用户口径），本函数不碰 `yaku_parts`；
     默认 0 = 不改旧口径。扣后允许为负，不再夹下限。
 
     **2026-12-17 起**本函数只是 `structure_terms(...)[0]`：走统一价值贪心（最多
-    6 组、第 6 名 ×0.6；新参数全部以关键字参数传给 `structure_terms`）。默认
+    6 组、第 6 名 ×0.8；新参数全部以关键字参数传给 `structure_terms`）。默认
     `meld_equiv = 2.3 / 0.7122`（现行 `Weights.menzu / Weights.struct`）；`feat` /
     `rule` 会按当时 `rule.current()` 的真实权重比值传入，并用
     `structure_terms(...)` 同时取 `(shape, menzu)`。

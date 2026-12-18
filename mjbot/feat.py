@@ -486,7 +486,7 @@ def _discard_options(state, counts: list[int], seen: list[int],
         #: **`shape` / `menzu` 都在 `counts[tile] += 1` 之前算**（打完的 13 张，
         #: 2026-12-12，0.9.203 第 16 条）；2026-12-17 起两者来自同一套统一价值
         #: 贪心 `structure_terms`：面子按 `Weights.menzu / Weights.struct` 的等价
-        #: 原始分与搭子一起排序，最多 6 组、第 6 名 ×0.6。`_w` 是本决策点当时的
+        #: 原始分与搭子一起排序，最多 6 组、第 6 名 ×0.8。`_w` 是本决策点当时的
         #: `rule.current()`（`feat` / `rule` 两条路用同一份权重）。
         shp, _menzu = structure_terms(
             counts, need, chiitoi_pair=_pot.chiitoi_shape, **_struct_kw)
